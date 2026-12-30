@@ -21,6 +21,7 @@ auteurs de Kim Vocal 2.
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT |
 | [Verovio](https://github.com/rism-digital/verovio) | LGPL-3.0 |
 | [WebKitGTK](https://webkitgtk.org), [GTK](https://gtk.org), [GStreamer](https://gstreamer.freedesktop.org), PulseAudio (version Linux) | LGPL |
+| [libglvnd](https://gitlab.freedesktop.org/glvnd/libglvnd) (version Linux) | MIT et BSD |
 | Police Leipzig (Verovio) | SIL OFL 1.1 |
 | Polices Liberation Serif | SIL OFL 1.1 |
 | Police DejaVu Serif | licence DejaVu (Bitstream Vera) |

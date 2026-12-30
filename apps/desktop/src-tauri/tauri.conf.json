@@ -27,6 +27,7 @@
       "appimage": {
         "bundleMediaFramework": true,
         "files": {
+          "/usr/lib/libGLESv2.so.2": "/usr/lib/x86_64-linux-gnu/libGLESv2.so.2",
           "/usr/lib/gstreamer-1.0/libgstalsa.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstalsa.so",
           "/usr/lib/gstreamer-1.0/libgstpulseaudio.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstpulseaudio.so"
         }
