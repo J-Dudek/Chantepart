@@ -44,6 +44,11 @@ jobs:
         run: |
           cargo run --release --locked -p chantepart-cli -- install
           cargo test --release --locked -p chantepart-core --test chaine -- --ignored
+      - name: Plus ancienne version de Rust acceptée
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --profile minimal
+          cargo "+$version" check --workspace --all-targets --locked
       - name: Failles connues
         run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit
 

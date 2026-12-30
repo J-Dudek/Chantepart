@@ -5,6 +5,7 @@ members = ["crates/chantepart-core", "crates/chantepart-cli", "apps/desktop/src-
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.96"
 license = "MIT"
 authors = ["Julien Dudek"]
 repository = "https://github.com/J-Dudek/chantepart"

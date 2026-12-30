@@ -78,15 +78,22 @@ une clarinette si♭). Les tests vérifient la cohérence du profil.
 
 ## Développer
 
-Il faut Rust stable, Node 24 et, sous Linux, `libwebkit2gtk-4.1-dev` et `librsvg2-dev`.
+Il faut Rust 1.96 ou plus récent, Node 24 et, sous Linux, `libwebkit2gtk-4.1-dev`, `librsvg2-dev` et
+`patchelf`. Toutes les commandes se lancent depuis la racine du dépôt.
 
 ```sh
 ./scripts/onnxruntime.sh linux      # ou windows : récupère et vérifie ONNX Runtime
-cd apps/desktop && npm ci
-npm run tauri dev                   # lance l'application
-npm test && npm run e2e             # tests de l'interface
-cargo test --workspace              # tests du moteur
-./scripts/portable.sh linux         # construit la version portable
+npm --prefix apps/desktop ci
+npm --prefix apps/desktop run tauri dev    # lance l'application (Ctrl+C pour l'arrêter)
+```
+
+Tests et version portable :
+
+```sh
+npm --prefix apps/desktop test
+npm --prefix apps/desktop run e2e   # la première fois : (cd apps/desktop && npx playwright install chromium)
+cargo test --workspace
+./scripts/portable.sh linux         # résultat dans portable/
 ```
 
 En ligne de commande :
