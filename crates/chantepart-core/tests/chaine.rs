@@ -204,6 +204,10 @@ fn chanson_accompagnee() {
         .zip(band(voice.len()))
         .map(|(v, b)| v * 0.7 + b)
         .collect();
+    // La CI rejoue cette chanson dans l'application Windows.
+    if let Ok(path) = std::env::var("CHANTEPART_ECHANTILLON") {
+        std::fs::write(path, wav(RATE as u32, 1, &mix)).unwrap();
+    }
     let analysis = run("chanson.wav", &mix, false).unwrap();
     // Tempo, mesure et premier temps sont trouvés sans aide.
     let found = exact(&analysis, RhythmOptions::default());
