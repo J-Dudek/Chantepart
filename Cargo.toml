@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/chantepart-core", "crates/chantepart-cli"]
+members = ["crates/chantepart-core", "crates/chantepart-cli", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,3 +20,10 @@ all = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# Le traitement du signal est inutilisable sans optimisation, même en développement.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.chantepart-core]
+opt-level = 2

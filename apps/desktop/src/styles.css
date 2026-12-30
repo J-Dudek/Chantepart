@@ -1,0 +1,16 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--j6n-bg);
+  color: var(--j6n-text);
+  user-select: none;
+}
+
+input,
+code {
+  user-select: text;
+}

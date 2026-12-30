@@ -1,0 +1,301 @@
+@let score = store.score();
+@let settings = store.settings();
+@let session = store.session();
+
+<header class="top">
+  <h1 class="j6n-sr-only">Partition de « {{ session?.title }} »</h1>
+  <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.home()">← Accueil</button>
+  <div class="names">
+    <input
+      class="title"
+      type="text"
+      aria-label="Titre"
+      placeholder="Titre"
+      maxlength="200"
+      [value]="session?.title ?? ''"
+      (change)="store.rename({ title: value($event) })"
+    />
+    <input
+      class="artist"
+      type="text"
+      aria-label="Artiste"
+      placeholder="Artiste"
+      maxlength="200"
+      [value]="session?.artist ?? ''"
+      (change)="store.rename({ artist: value($event) })"
+    />
+  </div>
+  @if (store.dirty()) {
+    <span class="j6n-muted unsaved">Non enregistré</span>
+  }
+  <button
+    type="button"
+    class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+    [disabled]="store.busy()"
+    (click)="store.save()"
+  >
+    Enregistrer
+  </button>
+  <button type="button" class="j6n-btn j6n-btn--sm" popovertarget="export" [disabled]="store.busy()">
+    Exporter
+  </button>
+  <div #menu id="export" class="j6n-dropdown__menu" popover>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdfA4')">PDF, page A4</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdfA5')">PDF, page A5</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('musicXml')">
+      MusicXML, pour MuseScore
+    </button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('midi')">MIDI</button>
+  </div>
+</header>
+
+<aside aria-label="Réglages">
+  <div class="j6n-field">
+    <label class="j6n-label" for="instrument">Instrument</label>
+    <select id="instrument" class="j6n-select" (change)="store.show({ instrument: value($event) })">
+      @for (family of families(); track family.name) {
+        <optgroup [label]="family.name">
+          @for (instrument of family.instruments; track instrument.id) {
+            <option [value]="instrument.id" [selected]="instrument.id === settings.instrument">
+              {{ instrument.name }}
+            </option>
+          }
+        </optgroup>
+      }
+    </select>
+  </div>
+
+  <fieldset>
+    <legend class="j6n-label">Niveau</legend>
+    <div class="levels">
+      @for (level of levels; track level.id) {
+        <label class="j6n-check">
+          <input
+            type="radio"
+            name="level"
+            [value]="level.id"
+            [checked]="level.id === settings.level"
+            (change)="store.show({ level: level.id })"
+          />
+          {{ level.name }}
+        </label>
+      }
+    </div>
+  </fieldset>
+
+  @if (score) {
+    <dl>
+      <div>
+        <dt>Tonalité</dt>
+        <dd>{{ score.keyName }}</dd>
+      </div>
+      <div>
+        <dt>Étendue visée</dt>
+        <dd>{{ range() }}</dd>
+      </div>
+      <div>
+        <dt>Notes</dt>
+        <dd>{{ score.notes.length }}</dd>
+      </div>
+    </dl>
+    @for (notice of score.notices; track notice) {
+      <p class="notice">{{ notice }}</p>
+    }
+  }
+
+  <h2>Hauteur</h2>
+  @if (settings.level !== 'expert') {
+    <label class="j6n-toggle">
+      <input
+        type="checkbox"
+        role="switch"
+        [checked]="settings.keepKey"
+        (change)="store.rewrite({ keepKey: checked($event) })"
+      />
+      <span class="j6n-toggle__track"></span>
+      Garder le ton du morceau
+    </label>
+  }
+  <div class="stepper">
+    <span>Octave</span>
+    <button
+      type="button"
+      aria-label="Une octave plus bas"
+      [disabled]="settings.octave <= -2"
+      (click)="octave(-1)"
+    >
+      −
+    </button>
+    <span class="count j6n-mono">{{ settings.octave > 0 ? '+' : '' }}{{ settings.octave }}</span>
+    <button
+      type="button"
+      aria-label="Une octave plus haut"
+      [disabled]="settings.octave >= 2"
+      (click)="octave(1)"
+    >
+      +
+    </button>
+  </div>
+
+  <h2>Rythme</h2>
+  @if (score) {
+    <div class="stepper">
+      <label for="tempo">Tempo</label>
+      <button type="button" aria-label="Tempo ÷2" (click)="scaleTempo(0.5)">÷2</button>
+      <input
+        #tempoField
+        id="tempo"
+        class="j6n-mono"
+        type="number"
+        min="40"
+        max="240"
+        [value]="score.tempo.toFixed(0)"
+        (change)="tempo(tempoField)"
+      />
+      <button type="button" aria-label="Tempo ×2" (click)="scaleTempo(2)">×2</button>
+    </div>
+    <div class="stepper">
+      <label for="meter">Mesure</label>
+      <select id="meter" (change)="rhythm({ meter: +value($event) })">
+        @for (meter of [2, 3, 4]; track meter) {
+          <option [value]="meter" [selected]="meter === score.meter">{{ meter }}/4</option>
+        }
+      </select>
+    </div>
+    <div class="stepper">
+      <span>Premier temps</span>
+      <button
+        type="button"
+        aria-label="Avancer la barre de mesure d’un temps"
+        (click)="rhythm({ downbeatShift: (settings.rhythm.downbeatShift - 1) % score.meter })"
+      >
+        ←
+      </button>
+      <button
+        type="button"
+        aria-label="Reculer la barre de mesure d’un temps"
+        (click)="rhythm({ downbeatShift: (settings.rhythm.downbeatShift + 1) % score.meter })"
+      >
+        →
+      </button>
+    </div>
+  }
+</aside>
+
+<main>
+  <div class="tools" role="toolbar" aria-label="Correction des notes">
+    <button
+      type="button"
+      title="Annuler (Ctrl+Z)"
+      aria-label="Annuler"
+      [disabled]="!store.canUndo()"
+      (click)="store.undo()"
+    >
+      ↶
+    </button>
+    <button
+      type="button"
+      title="Rétablir (Ctrl+Y)"
+      aria-label="Rétablir"
+      [disabled]="!store.canRedo()"
+      (click)="store.redo()"
+    >
+      ↷
+    </button>
+    @if (store.selectedNote(); as note) {
+      <span class="gap"></span>
+      <button
+        type="button"
+        title="Un demi-ton plus haut (↑)"
+        aria-label="Un demi-ton plus haut"
+        (click)="shift(1)"
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        title="Un demi-ton plus bas (↓)"
+        aria-label="Un demi-ton plus bas"
+        (click)="shift(-1)"
+      >
+        ↓
+      </button>
+      <span class="gap"></span>
+      <label class="length">
+        <span class="j6n-sr-only">Durée</span>
+        <select (change)="resize(+value($event))">
+          @for (item of durations; track item.ticks) {
+            <option [value]="item.ticks" [selected]="item.ticks === note.duration">{{ item.name }}</option>
+          }
+          @if (!known(note.duration)) {
+            <option selected disabled>Autre durée</option>
+          }
+        </select>
+      </label>
+      <button type="button" [attr.aria-pressed]="note.slur" (click)="mark('slur')">Lier</button>
+      <button type="button" [attr.aria-pressed]="note.breath" (click)="mark('breath')">Respirer</button>
+      <span class="gap"></span>
+      <button type="button" title="Ajouter une note après (Inser)" (click)="add()">Ajouter</button>
+      <button type="button" title="Remplacer par un silence (Suppr)" (click)="erase()">Effacer</button>
+    } @else {
+      <span class="hint">Cliquez sur une note pour la corriger</span>
+    }
+    <span class="end"></span>
+    <button
+      type="button"
+      aria-label="Réduire la partition"
+      [disabled]="zoom() <= 0.6"
+      (click)="zoom.set(zoom() - 0.2)"
+    >
+      −
+    </button>
+    <button
+      type="button"
+      aria-label="Agrandir la partition"
+      [disabled]="zoom() >= 2"
+      (click)="zoom.set(zoom() + 0.2)"
+    >
+      +
+    </button>
+  </div>
+  <div
+    class="scroll"
+    tabindex="0"
+    role="region"
+    aria-label="Partition, flèches gauche et droite pour choisir une note"
+  >
+    <div class="paper">
+      <app-score-view [zoom]="zoom()" />
+    </div>
+  </div>
+  <p class="j6n-sr-only" aria-live="polite">{{ description() }}</p>
+</main>
+
+<footer>
+  <button type="button" class="j6n-btn play" (click)="play()">
+    {{ player.playing() ? 'Arrêter' : 'Écouter' }}
+  </button>
+  <span class="j6n-mono time">{{ clock(player.time()) }} / {{ clock(duration()) }}</span>
+  <label>
+    Son
+    <select (change)="wanted.set($any(value($event))); player.stop()">
+      <option value="score" [selected]="source() === 'score'">Partition</option>
+      <option value="both" [selected]="source() === 'both'" [disabled]="!canMix()">
+        Partition et morceau
+      </option>
+      <option value="voice" [selected]="source() === 'voice'" [disabled]="!hasAudio()">Voix isolée</option>
+      <option value="mix" [selected]="source() === 'mix'" [disabled]="!hasAudio()">Morceau d’origine</option>
+    </select>
+  </label>
+  @if (source() === 'score') {
+    <label>
+      Vitesse
+      <select (change)="speed.set(+value($event)); player.stop()">
+        @for (value of speeds; track value) {
+          <option [value]="value" [selected]="value === speed()">{{ value * 100 }}&nbsp;%</option>
+        }
+      </select>
+    </label>
+  }
+  <span class="current">{{ description() }}</span>
+</footer>

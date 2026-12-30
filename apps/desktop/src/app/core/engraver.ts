@@ -1,0 +1,66 @@
+import { Injectable } from '@angular/core';
+import type { VerovioOptions } from 'verovio';
+import type { VerovioToolkit } from 'verovio/esm';
+
+/** Grave du MusicXML en SVG avec Verovio (WebAssembly, chargé à la demande). */
+@Injectable({ providedIn: 'root' })
+export class Engraver {
+  private toolkit?: Promise<VerovioToolkit>;
+
+  /** Une seule longue page, à la largeur de la fenêtre. */
+  async screen(xml: string, width: number, zoom: number): Promise<string> {
+    const scale = 40 * zoom;
+    const [page] = await this.render(xml, {
+      scale,
+      pageWidth: Math.round((width * 100) / scale),
+      pageHeight: 60_000,
+      adjustPageHeight: true,
+      header: 'none',
+      footer: 'none',
+      pageMarginTop: 60,
+      pageMarginBottom: 60,
+      pageMarginLeft: 20,
+      pageMarginRight: 20,
+    });
+    return page ?? '';
+  }
+
+  /** Pages prêtes à imprimer. */
+  paper(xml: string, format: 'A4' | 'A5'): Promise<string[]> {
+    const small = format === 'A5';
+    return this.render(xml, {
+      scale: 100,
+      pageWidth: small ? 1480 : 2100,
+      pageHeight: small ? 2100 : 2970,
+      adjustPageHeight: false,
+      header: 'auto',
+      footer: 'auto',
+      pageMarginTop: small ? 70 : 120,
+      pageMarginBottom: small ? 60 : 100,
+      pageMarginLeft: small ? 60 : 120,
+      pageMarginRight: small ? 60 : 120,
+    });
+  }
+
+  private async render(xml: string, options: VerovioOptions): Promise<string[]> {
+    const toolkit = await (this.toolkit ??= this.load());
+    toolkit.setOptions({
+      breaks: 'auto',
+      svgViewBox: true,
+      spacingSystem: 10,
+      ...options,
+    });
+    if (!toolkit.loadData(xml)) {
+      throw new Error('La partition n’a pas pu être gravée.');
+    }
+    return Array.from({ length: toolkit.getPageCount() }, (_, i) => toolkit.renderToSVG(i + 1));
+  }
+
+  private async load(): Promise<VerovioToolkit> {
+    const [{ default: createModule }, { VerovioToolkit: Toolkit }] = await Promise.all([
+      import('verovio/wasm'),
+      import('verovio/esm'),
+    ]);
+    return new Toolkit(await createModule());
+  }
+}
