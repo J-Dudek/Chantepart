@@ -49,6 +49,9 @@
       MusicXML, pour MuseScore
     </button>
     <button type="button" class="j6n-dropdown__item" (click)="export('midi')">MIDI</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('wav')">
+      Son de l’instrument (WAV)
+    </button>
     <button
       type="button"
       class="j6n-dropdown__item"
@@ -129,9 +132,9 @@
     <div class="j6n-field">
       <label class="j6n-label" for="spoken">Passages parlés</label>
       <select id="spoken" class="j6n-select" (change)="store.change({ spoken: $any(value($event)) })">
+        <option value="melody" [selected]="settings.spoken === 'melody'">En mélodie</option>
         <option value="rhythm" [selected]="settings.spoken === 'rhythm'">Rythme seul</option>
         <option value="rest" [selected]="settings.spoken === 'rest'">En silence</option>
-        <option value="pitch" [selected]="settings.spoken === 'pitch'">Intonation de la voix</option>
       </select>
     </div>
   }
@@ -420,9 +423,12 @@
   <label>
     Son
     <select (change)="wanted.set($any(value($event))); player.stop()">
-      <option value="score" [selected]="source() === 'score'">Partition</option>
+      <option value="score" [selected]="source() === 'score'">Partition seule</option>
+      <option value="band" [selected]="source() === 'band'" [disabled]="!canMix() || !session?.hasLead">
+        Avec l’accompagnement, sans la voix
+      </option>
       <option value="both" [selected]="source() === 'both'" [disabled]="!canMix()">
-        Partition et morceau
+        Avec le morceau complet
       </option>
       <option value="voice" [selected]="source() === 'voice'" [disabled]="!hasAudio()">Voix isolée</option>
       <option value="mix" [selected]="source() === 'mix'" [disabled]="!hasAudio()">Morceau d’origine</option>

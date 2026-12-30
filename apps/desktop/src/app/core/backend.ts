@@ -84,6 +84,11 @@ export class Backend {
     return new Int16Array(await invoke<ArrayBuffer>('audio', { track }));
   }
 
+  /** La partition jouée par l'instrument : stéréo entrelacée. */
+  async perform(score: Score, speed: number): Promise<Int16Array> {
+    return new Int16Array(await invoke<ArrayBuffer>('perform', { score, speed }));
+  }
+
   saveProject(project: {
     title: string;
     artist: string;

@@ -35,7 +35,7 @@ export const DEFAULTS: Settings = {
   level: 'beginner',
   keepKey: false,
   octave: 0,
-  spoken: 'rhythm',
+  spoken: 'melody',
   follow: 'voice',
   rhythm: { tempo: null, meter: null, downbeatShift: 0, compound: null },
   view: { chords: 'none', repeats: false, lyrics: true },

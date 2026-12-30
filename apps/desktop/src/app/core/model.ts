@@ -17,11 +17,10 @@ export interface Instrument {
   family: string;
   transposition: number;
   levels: Record<Level, { range: [number, number]; maxAccidentals: number }>;
-  timbre: string;
 }
 
 /** Écriture des passages parlés ou rappés : rythme seul, silence ou intonation. */
-export type Spoken = 'rhythm' | 'rest' | 'pitch';
+export type Spoken = 'melody' | 'rhythm' | 'rest';
 
 /** Mélodie à écrire. */
 export type Follow = 'voice' | 'instruments';
@@ -135,6 +134,8 @@ export interface Session {
   patches: Patch[];
   settings: Partial<Settings> | null;
   listenRate: number;
+  /** Fréquence de la partition jouée par le moteur. */
+  performRate: number;
 }
 
 export interface Picked {
@@ -155,9 +156,9 @@ export interface Progress {
   ratio: number;
 }
 
-export type ExportFormat = 'pdfA4' | 'pdfA5' | 'pdfLyre' | 'musicXml' | 'midi';
+export type ExportFormat = 'pdfA4' | 'pdfA5' | 'pdfLyre' | 'musicXml' | 'midi' | 'wav';
 export type Paper = 'A4' | 'A5' | 'Lyre';
-export type Track = 'mix' | 'voice';
+export type Track = 'mix' | 'voice' | 'backing';
 
 /** Durée d'un temps : une noire, ou une noire pointée. */
 export const beatTicks = (score: Pick<Score, 'compound'>): number => (score.compound ? (BEAT * 3) / 2 : BEAT);

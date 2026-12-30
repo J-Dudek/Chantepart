@@ -92,6 +92,7 @@ fn main() {
             commands::arrange,
             commands::engrave,
             commands::audio,
+            commands::perform,
             commands::save_project,
             commands::export_score,
             commands::amend,

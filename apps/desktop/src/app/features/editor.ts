@@ -67,8 +67,8 @@ export class Editor {
   /** Écoute demandée, ramenée à ce qui est possible pour cette partition. */
   protected readonly source = computed<Source>(() => {
     const wanted = this.wanted();
-    if (wanted === 'both') {
-      return this.canMix() ? 'both' : 'score';
+    if (wanted === 'both' || wanted === 'band') {
+      return this.canMix() ? wanted : 'score';
     }
     return wanted === 'score' || this.hasAudio() ? wanted : 'score';
   });
@@ -256,6 +256,7 @@ export class Editor {
         from,
         speed: this.speed(),
         rate: session.listenRate,
+        performRate: session.performRate,
         loop: this.looping() ? this.passage(chosen.length > 1 ? chosen : score.notes) : null,
       });
     } catch (error) {

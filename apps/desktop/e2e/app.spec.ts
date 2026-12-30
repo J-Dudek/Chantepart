@@ -253,6 +253,14 @@ test('joue la partition en suivant les notes', async ({ page }) => {
   await expect(page.locator('g.note.playing')).toHaveCount(1);
   await page.getByRole('button', { name: 'Arrêter' }).click();
   await expect(page.locator('g.note.playing')).toHaveCount(0);
+  // La réécoute ne redemande rien ; une autre vitesse, si.
+  await page.getByRole('button', { name: 'Écouter' }).click();
+  await page.getByRole('button', { name: 'Arrêter' }).click();
+  expect(await calls(page, 'perform')).toHaveLength(1);
+  await page.getByLabel('Vitesse').selectOption('0.5');
+  await page.getByRole('button', { name: 'Écouter' }).click();
+  await expect(page.getByRole('button', { name: 'Arrêter' })).toBeVisible();
+  expect((await calls(page, 'perform')).map((c) => c.args['speed'])).toEqual([1, 0.5]);
 });
 
 test('un titre piégé reste du texte', async ({ page }) => {

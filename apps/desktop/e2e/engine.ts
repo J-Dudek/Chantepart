@@ -85,6 +85,7 @@ export async function fakeEngine(
                 patches: [],
                 settings: null,
                 listenRate: 32000,
+                performRate: 44100,
               },
         cancel: () => cancelled?.('Opération annulée.'),
         arrange: ({ options: o, patches }) => arrange(o, patches),
@@ -99,6 +100,7 @@ export async function fakeEngine(
         record_start: () => undefined,
         record_stop: ({ keep }) => (keep ? { name: 'Enregistrement 1.wav', kind: 'audio' } : null),
         audio: () => new ArrayBuffer(64000),
+        perform: () => new ArrayBuffer(44100 * 4 * 20),
         save_project: () => true,
         export_score: () => 'Au clair de la lune.pdf',
         'plugin:event|listen': ({ event, handler }) => {

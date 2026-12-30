@@ -16,7 +16,7 @@ use chantepart_core::patch::{self, Patch};
 use chantepart_core::pdf::{self, Paper};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, Sounds, write_atomic};
-use chantepart_core::{Error, analysis, audio as sound, init_runtime, midi, musicxml};
+use chantepart_core::{Error, analysis, audio as sound, init_runtime, midi, musicxml, perform};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -64,6 +64,8 @@ pub struct SessionView {
     patches: Vec<Patch>,
     settings: serde_json::Value,
     listen_rate: u32,
+    /// Fréquence de la partition jouée.
+    perform_rate: u32,
 }
 
 impl SessionView {
@@ -82,6 +84,7 @@ impl SessionView {
             patches: project.patches.clone(),
             settings: project.settings.clone(),
             listen_rate: LISTEN_RATE,
+            perform_rate: perform::RATE,
         }
     }
 }
@@ -349,6 +352,8 @@ pub async fn common_shift(state: State<'_, AppState>, parts: Vec<Options>) -> An
 pub enum Track {
     Mix,
     Voice,
+    /// Le morceau sans la voix.
+    Backing,
 }
 
 /// Son brut (PCM 16 bits, petit-boutiste).
@@ -360,16 +365,39 @@ pub async fn audio(state: State<'_, AppState>, track: Track) -> Answer<Response>
         .as_ref()
         .and_then(|s| s.audio.as_ref())
         .ok_or("L'enregistrement n'est pas disponible.")?;
+    let backing: Vec<i16>;
     let samples = match track {
         Track::Mix => &sounds.mix,
         Track::Voice => &sounds.voice,
+        Track::Backing => {
+            let both = sounds.mix.iter().zip(&sounds.voice);
+            backing = both.map(|(m, v)| m.saturating_sub(*v)).collect();
+            &backing
+        }
     };
-    Ok(Response::new(
+    Ok(pcm(samples))
+}
+
+fn pcm(samples: &[i16]) -> Response {
+    Response::new(
         samples
             .iter()
             .flat_map(|s| s.to_le_bytes())
             .collect::<Vec<u8>>(),
-    ))
+    )
+}
+
+/// Joue la partition avec le son de l'instrument : PCM 16 bits, stéréo, à
+/// [`perform::RATE`].
+#[tauri::command]
+pub async fn perform(score: Arrangement, speed: f32) -> Answer<Response> {
+    blocking(move || {
+        let sound = perform::perform(&score, speed)?;
+        let samples: Vec<i16> = sound.iter().map(|s| (s * 32_767.0) as i16).collect();
+        Ok::<_, Error>(pcm(&samples))
+    })
+    .await?
+    .map_err(text)
 }
 
 /// Enregistre le projet. Rend `false` si l'utilisateur a renoncé.
@@ -425,6 +453,7 @@ pub enum Format {
     PdfLyre,
     MusicXml,
     Midi,
+    Wav,
 }
 
 /// Exporte une partition. Rend le nom du fichier écrit.
@@ -440,6 +469,7 @@ pub async fn export_score(
         Format::PdfA4 | Format::PdfA5 | Format::PdfLyre => ("PDF", "pdf"),
         Format::MusicXml => ("MusicXML", "musicxml"),
         Format::Midi => ("MIDI", "mid"),
+        Format::Wav => ("Son", "wav"),
     };
     let instrument = instrument::find(&score.instrument).map_err(text)?;
     let name = safe_name(&format!(
@@ -459,6 +489,9 @@ pub async fn export_score(
             Format::PdfLyre => pdf::export(&pages, Paper::Lyre, &score.title),
             Format::MusicXml => musicxml::export(&score, &view).map(|e| e.xml.into_bytes()),
             Format::Midi => midi::export(&score),
+            Format::Wav => {
+                perform::perform(&score, 1.0).map(|samples| sound::wav(perform::RATE, 2, &samples))
+            }
         }?;
         write_atomic(&path, &data)?;
         Ok(Some(
@@ -582,10 +615,10 @@ mod tests {
 
     #[test]
     fn formats_et_pistes_lisibles_par_l_interface() {
-        for f in ["pdfA4", "pdfA5", "pdfLyre", "musicXml", "midi"] {
+        for f in ["pdfA4", "pdfA5", "pdfLyre", "wav", "musicXml", "midi"] {
             serde_json::from_str::<Format>(&format!("\"{f}\"")).unwrap();
         }
-        for t in ["mix", "voice"] {
+        for t in ["mix", "voice", "backing"] {
             serde_json::from_str::<Track>(&format!("\"{t}\"")).unwrap();
         }
     }
