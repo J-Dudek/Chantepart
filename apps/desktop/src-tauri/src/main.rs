@@ -21,7 +21,10 @@ fn main() {
                 state.open_at_start(path);
             }
             app.manage(state);
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default());
+            #[cfg(all(windows, feature = "pilotage"))]
+            let window = window.additional_browser_args("--remote-debugging-port=9222");
+            window
                 .title("Chantepart")
                 .inner_size(1240.0, 820.0)
                 .min_inner_size(820.0, 600.0)

@@ -10,6 +10,11 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Réservé à la CI : ouvre un port de pilotage local pour les essais sous Windows.
+# Les versions distribuées ne l'activent pas.
+pilotage = []
+
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 

@@ -1,28 +1,28 @@
-// Pilote la vraie application Windows : ouvre une chanson et attend sa partition.
+// Pilote l'application Windows (compilée avec la fonction « pilotage ») : ouvre une chanson
+// et attend sa partition.
 // node e2e/windows.mjs Chantepart.exe chanson.wav capture.png
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 
 const [program, song, screenshot] = process.argv.slice(2).map((p) => resolve(p));
-const app = spawn(program, [song], {
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' },
-  stdio: 'inherit',
-});
+const app = spawn(program, [song], { stdio: 'inherit' });
 const closed = new Promise((_, reject) =>
   app.once('exit', (code) => reject(new Error(`L'application s'est fermée (code ${code}).`))),
 );
 closed.catch(() => undefined);
 
 async function connect() {
+  let last;
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
       return await chromium.connectOverCDP('http://127.0.0.1:9222');
-    } catch {
+    } catch (error) {
+      last = error;
       await new Promise((r) => setTimeout(r, 1000));
     }
   }
-  throw new Error('La fenêtre ne répond pas.');
+  throw new Error('La fenêtre ne répond pas.', { cause: last });
 }
 
 async function scenario() {
