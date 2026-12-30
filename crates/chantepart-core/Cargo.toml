@@ -21,7 +21,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 svg2pdf = "0.13.0"
-symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "aiff", "pcm", "adpcm", "alac", "mkv"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "aiff", "pcm", "adpcm", "alac", "mkv", "id3v1", "id3v2", "ape", "opt-simd"] }
 thiserror = "2.0.27"
 ureq = { version = "3.6.1", default-features = false, features = ["rustls", "platform-verifier"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }

@@ -262,6 +262,18 @@ mod tests {
     }
 
     #[test]
+    fn lit_le_titre_et_l_artiste() {
+        for file in ["etiquettes.mp3", "etiquettes.m4a"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/sons")
+                .join(file);
+            let audio = decode(&path).unwrap();
+            assert_eq!(audio.title.as_deref(), Some("Chanson d'été"), "{file}");
+            assert_eq!(audio.artist.as_deref(), Some("Zoé & Co"), "{file}");
+        }
+    }
+
+    #[test]
     fn nettoie_les_etiquettes() {
         assert_eq!(clean_tag("  Ma\u{0} chanson\n "), Some("Ma chanson".into()));
         assert_eq!(clean_tag(" \u{7} "), None);

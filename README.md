@@ -34,6 +34,9 @@ tempo stable donnent les meilleurs résultats ; le rap et les chœurs superposé
   WebView2 est nécessaire ; il est déjà présent sur Windows 11 et sur les Windows 10 à jour.
 - **Linux** : rendez l'`.AppImage` exécutable et lancez-la.
 
+Prévoyez 8 Go de mémoire vive. Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ
+3 minutes d'analyse.
+
 Au premier lancement, l'application télécharge ses deux modèles d'analyse (112 Mo) et vérifie leur
 empreinte. Sur un poste sans accès à GitHub, ils peuvent être importés à la main.
 
