@@ -29,6 +29,7 @@ export const DEFAULTS: Settings = {
   level: 'beginner',
   keepKey: false,
   octave: 0,
+  spoken: 'rhythm',
   rhythm: { tempo: null, meter: null, downbeatShift: 0 },
 };
 

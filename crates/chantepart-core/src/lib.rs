@@ -4,6 +4,7 @@
 //! 1. [`audio`] décode le fichier et le ramène à 44,1 kHz stéréo ;
 //! 2. [`separation`] isole la voix ;
 //! 3. [`transcription`] transforme la voix en notes ;
+//!    et [`spoken`] repère les passages parlés ou rappés ;
 //! 4. [`rhythm`] retrouve la pulsation et les mesures ;
 //! 5. [`arrange`] adapte la mélodie à un instrument et à un niveau ;
 //! 6. [`musicxml`], [`midi`] et [`pdf`] exportent le résultat.
@@ -25,6 +26,7 @@ pub mod project;
 pub mod rhythm;
 mod runtime;
 pub mod separation;
+pub mod spoken;
 pub mod transcription;
 
 pub use error::{Error, Result};

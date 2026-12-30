@@ -29,6 +29,9 @@ pub struct RawNote {
     pub offset: f64,
     /// Hauteur MIDI, avec décimales (69 = la 440 Hz).
     pub pitch: f32,
+    /// Voix parlée ou rappée : la hauteur n'est pas une note de musique.
+    #[serde(default)]
+    pub spoken: bool,
 }
 
 impl RawNote {
@@ -124,6 +127,7 @@ impl Transcriber {
                     onset,
                     offset: clock,
                     pitch: pitches[i],
+                    spoken: false,
                 });
             }
         }
@@ -230,6 +234,7 @@ mod tests {
             onset,
             offset: onset + 1.0,
             pitch: 60.0,
+            spoken: false,
         };
         assert_eq!(audible(&voice, vec![note(0.0), note(1.0)]).len(), 1);
     }

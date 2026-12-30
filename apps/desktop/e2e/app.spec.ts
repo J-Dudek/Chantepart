@@ -86,6 +86,13 @@ test('demande avant d’effacer des corrections', async ({ page }) => {
   expect(options).toMatchObject({ rhythm: { tempo: 240 } });
 });
 
+test('propose d’écrire les passages rappés autrement', async ({ page }) => {
+  await openSong(page, { rap: true });
+  await page.getByLabel('Passages parlés').selectOption({ label: 'En silence' });
+  await expect.poll(async () => (await calls(page, 'arrange')).length).toBe(2);
+  expect((await calls(page, 'arrange'))[1]!.args['options']).toMatchObject({ spoken: 'rest' });
+});
+
 test('exporte des pages gravées au bon format', async ({ page }) => {
   await openSong(page);
   await page.getByRole('button', { name: 'Exporter' }).click();

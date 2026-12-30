@@ -25,7 +25,10 @@ n'est envoyé sur Internet.
 - **Export** : PDF A4 ou A5, MusicXML (MuseScore, Finale, Sibelius…) et MIDI.
 
 La transcription automatique n'est pas parfaite : comptez quelques corrections. Une voix claire et un
-tempo stable donnent les meilleurs résultats ; le rap et les chœurs superposés, les moins bons.
+tempo stable donnent les meilleurs résultats ; les chœurs superposés, les moins bons.
+
+**Rap et voix parlée.** Il n'y a pas de mélodie à relever : ces passages sont repérés et écrits en croix sur
+une seule note, pour en jouer le rythme. Vous pouvez aussi les laisser en silence.
 
 ## Installer
 

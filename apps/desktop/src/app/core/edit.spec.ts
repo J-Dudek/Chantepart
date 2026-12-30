@@ -8,6 +8,7 @@ const note = (id: number, start: number, duration: number, pitch = 60): Note => 
   pitch,
   slur: false,
   breath: false,
+  spoken: false,
 });
 const line = [note(1, 0, 12), note(2, 12, 12), note(3, 24, 24), note(4, 60, 12)];
 const shape = (notes: readonly Note[]) => notes.map((n) => [n.id, n.start, n.duration]);

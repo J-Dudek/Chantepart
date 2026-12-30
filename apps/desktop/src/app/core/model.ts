@@ -20,6 +20,9 @@ export interface Instrument {
   timbre: string;
 }
 
+/** Écriture des passages parlés ou rappés : rythme seul, silence ou intonation. */
+export type Spoken = 'rhythm' | 'rest' | 'pitch';
+
 export interface Note {
   id: number;
   start: number;
@@ -27,6 +30,8 @@ export interface Note {
   pitch: number;
   slur: boolean;
   breath: boolean;
+  /** Voix parlée : tête de note en croix. */
+  spoken: boolean;
 }
 
 export interface Score {
@@ -55,6 +60,7 @@ export interface Settings {
   level: Level;
   keepKey: boolean;
   octave: number;
+  spoken: Spoken;
   rhythm: RhythmOptions;
 }
 
@@ -80,6 +86,8 @@ export interface Session {
   artist: string;
   duration: number;
   hasAudio: boolean;
+  /** Part de la voix parlée ou rappée (0 à 1). */
+  spoken: number;
   saved: boolean;
   scores: Record<string, Score>;
   settings: Partial<Settings> | null;

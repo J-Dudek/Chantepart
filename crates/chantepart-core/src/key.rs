@@ -37,6 +37,12 @@ impl Key {
         Self::from_tonic(tonic + semitones, self.minor)
     }
 
+    /// Tonique (0 = do).
+    pub fn tonic(self) -> i32 {
+        let major = i32::from(self.fifths) * 7;
+        (if self.minor { major - 3 } else { major }).rem_euclid(12)
+    }
+
     /// Nom français : « sol majeur », « si♭ mineur »…
     pub fn name(self) -> String {
         let position = i32::from(self.fifths) + if self.minor { 3 } else { 0 };
@@ -159,6 +165,7 @@ mod tests {
                 onset: i as f64 * 0.5,
                 offset: i as f64 * 0.5 + 0.5,
                 pitch: *p,
+                spoken: false,
             })
             .collect()
     }

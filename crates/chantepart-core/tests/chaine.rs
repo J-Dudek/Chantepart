@@ -176,6 +176,7 @@ fn exact(analysis: &Analysis, rhythm: RhythmOptions) -> usize {
             keep_key: true,
             octave: 0,
             rhythm,
+            spoken: Default::default(),
         },
     )
     .unwrap();

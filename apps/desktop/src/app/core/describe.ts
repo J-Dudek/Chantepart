@@ -15,5 +15,6 @@ export function describe(note: Note, score: Score): string {
   const length =
     DURATIONS.find((d) => d.ticks === note.duration)?.name.toLowerCase() ??
     `${(note.duration / BEAT).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} temps`;
-  return `${pitchName(note.pitch, score.key.fifths)}, ${length}, mesure ${Math.floor(note.start / bar) + 1}`;
+  const sound = note.spoken ? 'parlé' : pitchName(note.pitch, score.key.fifths);
+  return `${sound}, ${length}, mesure ${Math.floor(note.start / bar) + 1}`;
 }

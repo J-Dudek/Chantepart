@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-use chantepart_core::arrange::{Options, arrange};
+use chantepart_core::arrange::{Options, Spoken, arrange};
 use chantepart_core::instrument::{self, Level};
 use chantepart_core::models::Models;
 use chantepart_core::progress::{Job, Stage};
@@ -58,6 +58,9 @@ enum Command {
         /// Écrit aussi la voix isolée en WAV.
         #[arg(long)]
         voice: bool,
+        /// Écriture des passages parlés ou rappés.
+        #[arg(long, default_value = "rythme")]
+        parle: SpokenArg,
         /// Impose le tempo.
         #[arg(long)]
         tempo: Option<f32>,
@@ -72,6 +75,13 @@ enum LevelArg {
     Debutant,
     Intermediaire,
     Expert,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SpokenArg {
+    Rythme,
+    Silence,
+    Intonation,
 }
 
 fn default_library() -> &'static str {
@@ -126,6 +136,7 @@ fn run(cli: Cli) -> Result<()> {
             keep_key,
             solo,
             voice,
+            parle,
             tempo,
             meter,
         } => {
@@ -173,6 +184,11 @@ fn run(cli: Cli) -> Result<()> {
                             tempo,
                             meter,
                             downbeat_shift: 0,
+                        },
+                        spoken: match parle {
+                            SpokenArg::Rythme => Spoken::Rhythm,
+                            SpokenArg::Silence => Spoken::Rest,
+                            SpokenArg::Intonation => Spoken::Pitch,
                         },
                     },
                 )?;

@@ -17,9 +17,12 @@ declare global {
 }
 
 /** Remplace le moteur Rust par des réponses enregistrées. */
-export async function fakeEngine(page: Page, options: { missing?: boolean; hold?: boolean } = {}) {
+export async function fakeEngine(
+  page: Page,
+  options: { missing?: boolean; hold?: boolean; rap?: boolean } = {},
+) {
   await page.addInitScript(
-    ({ data, missing, hold }) => {
+    ({ data, missing, hold, rap }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
       const models = [
@@ -57,6 +60,7 @@ export async function fakeEngine(page: Page, options: { missing?: boolean; hold?
                 artist: data.score.artist,
                 duration: 16,
                 hasAudio: true,
+                spoken: rap ? 0.6 : 0,
                 saved: false,
                 scores: {},
                 settings: null,
@@ -89,7 +93,12 @@ export async function fakeEngine(page: Page, options: { missing?: boolean; hold?
         },
       });
     },
-    { data: fixture, missing: options.missing ?? false, hold: options.hold ?? false },
+    {
+      data: fixture,
+      missing: options.missing ?? false,
+      hold: options.hold ?? false,
+      rap: options.rap ?? false,
+    },
   );
   await page.goto('/');
 }
@@ -98,8 +107,8 @@ export const calls = (page: Page, command: string): Promise<Call[]> =>
   page.evaluate((name) => window.calls.filter((c) => c.command === name), command);
 
 /** Ouvre un morceau et attend la partition. */
-export async function openSong(page: Page) {
-  await fakeEngine(page);
+export async function openSong(page: Page, options: { rap?: boolean } = {}) {
+  await fakeEngine(page, options);
   await page.getByRole('button', { name: 'Choisir un fichier' }).click();
   await page.getByRole('button', { name: /chanson complète/ }).click();
   await page.locator('g.note').first().waitFor();

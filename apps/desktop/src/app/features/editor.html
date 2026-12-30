@@ -103,6 +103,17 @@
     }
   }
 
+  @if ((session?.spoken ?? 0) >= 0.02) {
+    <div class="j6n-field">
+      <label class="j6n-label" for="spoken">Passages parlés</label>
+      <select id="spoken" class="j6n-select" (change)="store.rewrite({ spoken: $any(value($event)) })">
+        <option value="rhythm" [selected]="settings.spoken === 'rhythm'">Rythme seul</option>
+        <option value="rest" [selected]="settings.spoken === 'rest'">En silence</option>
+        <option value="pitch" [selected]="settings.spoken === 'pitch'">Intonation de la voix</option>
+      </select>
+    </div>
+  }
+
   <h2>Hauteur</h2>
   @if (settings.level !== 'expert') {
     <label class="j6n-toggle">

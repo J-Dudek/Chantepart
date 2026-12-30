@@ -20,6 +20,8 @@ pub enum Error {
     Silent,
     #[error("Aucun chant n'a été reconnu dans ce morceau.")]
     NoVoice,
+    #[error("Toute la voix est parlée ou rappée : il ne resterait que des silences.")]
+    OnlySpoken,
     #[error("Le moteur d'analyse n'a pas pu démarrer : {0}")]
     Runtime(String),
     #[error("L'analyse a échoué : {0}")]

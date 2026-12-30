@@ -3,12 +3,25 @@
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::Analysis;
-use crate::instrument::{self, Instrument, Level};
+use crate::instrument::{self, Clef, Instrument, Level};
 use crate::key::{self, Key};
 use crate::notation::{BEAT, Note, normalise};
 use crate::rhythm::{self, Rhythm, RhythmOptions};
 use crate::transcription::RawNote;
 use crate::{Error, Result};
+
+/// Façon d'écrire les passages parlés ou rappés.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Spoken {
+    /// Le rythme seul, sur une même note.
+    #[default]
+    Rhythm,
+    /// Des silences.
+    Rest,
+    /// L'intonation de la voix, comme si elle chantait.
+    Pitch,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +36,8 @@ pub struct Options {
     pub octave: i8,
     #[serde(default)]
     pub rhythm: RhythmOptions,
+    #[serde(default)]
+    pub spoken: Spoken,
 }
 
 /// Partition prête à être affichée, corrigée et exportée.
@@ -54,11 +69,23 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
         return Err(Error::NoVoice);
     }
     let rhythm = rhythm::track(&analysis.envelopes, &options.rhythm);
-    let tuning = key::tuning(&analysis.notes);
-    let concert = key::detect(&analysis.notes, &analysis.chroma, tuning);
+    let mut voice = analysis.notes.clone();
+    match options.spoken {
+        Spoken::Rhythm => {}
+        Spoken::Rest => voice.retain(|n| !n.spoken),
+        Spoken::Pitch => voice.iter_mut().for_each(|n| n.spoken = false),
+    }
+    if voice.is_empty() {
+        return Err(Error::OnlySpoken);
+    }
+    // La parole ne renseigne ni sur la tonalité, ni sur le diapason, ni sur la tessiture.
+    let sung: Vec<RawNote> = voice.iter().filter(|n| !n.spoken).copied().collect();
+    let tuning = key::tuning(&sung);
+    let concert = key::detect(&sung, &analysis.chroma, tuning);
 
-    let mut notes = quantise(&analysis.notes, &rhythm, tuning, options.level);
-    let fit = choose_key(&notes, concert, instrument, options);
+    let mut notes = quantise(&voice, &rhythm, tuning, options.level);
+    let melody: Vec<Note> = notes.iter().filter(|n| !n.spoken).cloned().collect();
+    let fit = choose_key(&melody, concert, instrument, options);
     let folded = transpose(&mut notes, instrument, options, &fit);
     if options.level != Level::Expert {
         // La réduction peut laisser des notes répétées très courtes : on les réunit.
@@ -73,6 +100,23 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
     }
 
     let mut notices = Vec::new();
+    let share = analysis.spoken_share();
+    if share >= 0.02 {
+        let percent = (share * 100.0).round();
+        notices.push(match options.spoken {
+            Spoken::Rhythm => format!(
+                "{percent} % de la voix est parlée ou rappée : il n'y a pas de mélodie à relever. Ces \
+                 passages sont écrits en croix, sur une seule note, pour en jouer le rythme."
+            ),
+            Spoken::Rest => {
+                format!("{percent} % de la voix est parlée ou rappée : ces passages sont en silence.")
+            }
+            Spoken::Pitch => format!(
+                "{percent} % de la voix est parlée ou rappée : l'intonation est écrite, mais elle ne \
+                 donne pas une vraie mélodie."
+            ),
+        });
+    }
     if fit.shift != 0 {
         let count = fit.shift.unsigned_abs();
         notices.push(format!(
@@ -90,7 +134,7 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
         ));
     }
     let limit = instrument.level(options.level).max_accidentals;
-    if fit.key.fifths.abs() > limit {
+    if fit.key.fifths.abs() > limit && !melody.is_empty() {
         notices.push(format!(
             "La tonalité d'origine impose {} altérations à la clé, plus que prévu pour ce niveau.",
             fit.key.fifths.abs()
@@ -128,6 +172,7 @@ struct Placed {
     pitch: i32,
     /// La note suivante s'enchaîne sans coupure.
     joined: bool,
+    spoken: bool,
 }
 
 fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<Note> {
@@ -141,6 +186,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
             start: position(&rhythm.beats, n.onset),
             end: position(&rhythm.beats, n.offset),
             pitch: (n.pitch - tuning).round() as i32,
+            spoken: n.spoken,
             joined: raw.get(i + 1).is_some_and(|m| m.onset - n.offset < 0.03),
         })
         .collect();
@@ -184,6 +230,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
             pitch: p.pitch,
             slur: false,
             breath: false,
+            spoken: p.spoken,
         };
         if let Some((last, joined)) = notes.last_mut() {
             if last.start >= note.start {
@@ -220,7 +267,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
                 note.duration = next - note.start;
             }
             // Un passage rapide sur une même syllabe se joue lié.
-            note.slur = level != Level::Beginner && joined && note.duration <= 3;
+            note.slur = level != Level::Beginner && joined && note.duration <= 3 && !note.spoken;
         }
         if level == Level::Beginner {
             simplify_end(note, next);
@@ -354,7 +401,7 @@ fn merge_repeats(notes: &mut Vec<Note>) {
     let mut i = 1;
     while i < notes.len() {
         let same = notes[i].pitch == notes[i - 1].pitch && notes[i - 1].end() == notes[i].start;
-        if same && notes[i].duration <= 3 {
+        if same && notes[i].duration <= 3 && !notes[i].spoken {
             notes[i - 1].duration += notes[i].duration;
             notes.remove(i);
         } else {
@@ -374,13 +421,14 @@ struct Fit {
 fn choose_key(notes: &[Note], concert: Key, instrument: &Instrument, options: &Options) -> Fit {
     let level = instrument.level(options.level);
     let fits = |shift: i32| concert.transpose(shift + instrument.transposition);
-    let mut shifts: Vec<i32> = if options.keep_key || options.level == Level::Expert {
-        vec![0]
-    } else {
-        (-6..=6)
-            .filter(|s| fits(*s).fifths.abs() <= level.max_accidentals)
-            .collect()
-    };
+    let mut shifts: Vec<i32> =
+        if options.keep_key || options.level == Level::Expert || notes.is_empty() {
+            vec![0]
+        } else {
+            (-6..=6)
+                .filter(|s| fits(*s).fifths.abs() <= level.max_accidentals)
+                .collect()
+        };
     if shifts.is_empty() {
         shifts.push(0);
     }
@@ -434,13 +482,31 @@ fn best_octave(notes: &[Note], shift: i32, instrument: &Instrument, range: [i32;
         .unwrap_or((0, 0.0))
 }
 
+/// Note sur laquelle s'écrit la parole : la tonique la plus proche du milieu de la portée.
+fn spoken_line(instrument: &Instrument, [low, high]: [i32; 2], key: Key) -> i32 {
+    let middle = match instrument.clef {
+        Clef::G2 => 71,
+        Clef::C3 => 60,
+        Clef::F4 => 50,
+    };
+    (low..=high)
+        .filter(|p| p.rem_euclid(12) == key.tonic())
+        .min_by_key(|p| (p - middle).abs())
+        .unwrap_or(low)
+}
+
 /// Applique la transposition et ramène dans la tessiture les notes qui en sortent.
 /// Rend leur nombre.
 fn transpose(notes: &mut [Note], instrument: &Instrument, options: &Options, fit: &Fit) -> usize {
     let [low, high] = instrument.level(options.level).range;
+    let line = spoken_line(instrument, [low, high], fit.key);
     let total = fit.total + i32::from(options.octave.clamp(-3, 3)) * 12;
     let mut folded = 0;
     for note in notes {
+        if note.spoken {
+            note.pitch = line;
+            continue;
+        }
         let wanted = note.pitch + total;
         let mut pitch = wanted;
         while pitch < low {
@@ -507,6 +573,7 @@ pub(crate) mod tests {
                     onset: start / 2.0,
                     offset: (start + length) / 2.0,
                     pitch: *pitch,
+                    spoken: false,
                 })
                 .collect(),
             envelopes: Envelopes {
@@ -529,6 +596,7 @@ pub(crate) mod tests {
                 meter: Some(4),
                 downbeat_shift: 0,
             },
+            spoken: Spoken::Rhythm,
         }
     }
 
@@ -698,5 +766,67 @@ pub(crate) mod tests {
             Err(Error::NoVoice)
         ));
         assert!(arrange(&analysis(&clair()), &options("ocarina", Level::Expert)).is_err());
+    }
+
+    /// Un couplet rappé, puis le refrain chanté.
+    fn rap() -> Analysis {
+        let mut a = analysis(
+            &(0..32)
+                .map(|i| (f64::from(i) * 0.5, 0.4, 47.3 + (i * 7 % 5) as f32 * 0.7))
+                .chain(clair().into_iter().map(|(s, d, p)| (s + 16.0, d, p)))
+                .collect::<Vec<_>>(),
+        );
+        a.notes[..32].iter_mut().for_each(|n| n.spoken = true);
+        a
+    }
+
+    #[test]
+    fn la_parole_garde_son_rythme_sur_une_seule_note() {
+        for instrument in instrument::all() {
+            for level in Level::ALL {
+                let a = arrange(&rap(), &options(&instrument.id, level)).unwrap();
+                let clean = arrange(&analysis(&clair()), &options(&instrument.id, level)).unwrap();
+                let spoken: Vec<&Note> = a.notes.iter().filter(|n| n.spoken).collect();
+                assert_eq!(spoken.len(), 32);
+                assert!(spoken.iter().all(|n| n.pitch == spoken[0].pitch && !n.slur));
+                // Le chant n'est pas perturbé par la parole.
+                let sung: Vec<i32> = a
+                    .notes
+                    .iter()
+                    .filter(|n| !n.spoken)
+                    .map(|n| n.pitch)
+                    .collect();
+                assert_eq!(
+                    sung,
+                    clean.notes.iter().map(|n| n.pitch).collect::<Vec<_>>()
+                );
+                assert_eq!(a.key, clean.key);
+                assert!(a.notices.iter().any(|n| n.contains("rappée")));
+            }
+        }
+    }
+
+    #[test]
+    fn la_parole_peut_etre_ignoree_ou_suivie() {
+        let mut opts = options("flute", Level::Expert);
+        opts.spoken = Spoken::Rest;
+        assert_eq!(arrange(&rap(), &opts).unwrap().notes.len(), clair().len());
+        opts.spoken = Spoken::Pitch;
+        let a = arrange(&rap(), &opts).unwrap();
+        assert!(a.notes.iter().all(|n| !n.spoken));
+        let mut only = rap();
+        only.notes.truncate(32);
+        opts.spoken = Spoken::Rest;
+        assert!(matches!(arrange(&only, &opts), Err(Error::OnlySpoken)));
+        opts.spoken = Spoken::Rhythm;
+        // Sans mélodie, transposer n'aurait aucun intérêt.
+        for level in Level::ALL {
+            opts.level = level;
+            for instrument in instrument::all() {
+                opts.instrument = instrument.id.clone();
+                let a = arrange(&only, &opts).unwrap();
+                assert_eq!((a.notes.len(), a.shift, a.notices.len()), (32, 0, 1));
+            }
+        }
     }
 }

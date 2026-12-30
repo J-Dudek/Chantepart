@@ -30,6 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             onset: clock / 2.0,
             offset: (clock + beats) / 2.0,
             pitch: *pitch,
+            spoken: false,
         });
         clock += beats;
     }
@@ -63,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 meter: Some(4),
                 downbeat_shift: 0,
             },
+            spoken: Default::default(),
         },
     )?;
     println!(

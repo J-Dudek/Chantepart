@@ -20,6 +20,9 @@ pub struct Note {
     /// Respiration après la note.
     #[serde(default)]
     pub breath: bool,
+    /// Voix parlée : seul le rythme compte (tête de note en croix).
+    #[serde(default)]
+    pub spoken: bool,
 }
 
 impl Note {
@@ -249,6 +252,7 @@ mod tests {
             pitch: 72,
             slur: false,
             breath: false,
+            spoken: false,
         }
     }
 

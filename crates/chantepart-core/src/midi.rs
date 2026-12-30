@@ -117,6 +117,7 @@ mod tests {
                     tempo: Some(120.0),
                     ..Default::default()
                 },
+                spoken: Default::default(),
             };
             let score = arrange(&analysis(&clair()), &options).unwrap();
             let bytes = export(&score).unwrap();

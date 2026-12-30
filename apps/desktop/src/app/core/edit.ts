@@ -66,6 +66,7 @@ export function insertAfter(notes: readonly Note[], id: number): { notes: Note[]
     pitch: note.pitch,
     slur: false,
     breath: false,
+    spoken: note.spoken,
   };
   let shortened = note;
   if (room < 3) {

@@ -213,6 +213,9 @@ fn write_figure(
              <normal-notes>2</normal-notes></time-modification>",
         );
     }
+    if source.is_some_and(|(_, n)| n.spoken) {
+        x.push_str("<notehead>x</notehead>");
+    }
     for (level, state) in beams.iter().enumerate() {
         let _ = write!(x, "<beam number=\"{}\">{state}</beam>", level + 1);
     }
@@ -313,6 +316,7 @@ mod tests {
                 meter: Some(4),
                 downbeat_shift: 0,
             },
+            spoken: Default::default(),
         };
         arrange(&analysis(&clair()), &options).unwrap()
     }
