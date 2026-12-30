@@ -98,6 +98,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          # Du C compilé sur un système plus récent ne se lie pas sur un plus ancien.
+          key: ${{ matrix.os }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -143,7 +146,7 @@ jobs:
           if-no-files-found: error
 
   essai-linux:
-    name: Essai sur ${{ matrix.image }}
+    name: Essai (${{ matrix.image }})
     needs: paquets
     strategy:
       fail-fast: false
