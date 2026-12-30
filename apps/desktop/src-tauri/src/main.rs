@@ -9,7 +9,28 @@ use tauri::{DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, W
 
 use state::AppState;
 
+/// Relance l'AppImage avec un affichage qui ne dépend pas des bibliothèques graphiques du
+/// système : sans cela, la fenêtre reste vide là où `libGLESv2` manque.
+#[cfg(target_os = "linux")]
+fn choose_renderer() {
+    use std::os::unix::process::CommandExt;
+
+    const PLAIN: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os("APPDIR").is_none() || std::env::var_os(PLAIN).is_some() {
+        return;
+    }
+    if let Ok(program) = std::env::current_exe() {
+        // Ne rend la main qu'en cas d'échec ; on continue alors comme si de rien n'était.
+        let _ = std::process::Command::new(program)
+            .args(std::env::args_os().skip(1))
+            .env(PLAIN, "1")
+            .exec();
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    choose_renderer();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
