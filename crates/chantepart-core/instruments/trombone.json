@@ -1,0 +1,33 @@
+{
+  "id": "trombone",
+  "name": "Trombone",
+  "family": "Cuivres",
+  "transposition": 0,
+  "clef": "F4",
+  "levels": {
+    "beginner": {
+      "range": [
+        46,
+        58
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        43,
+        65
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        40,
+        70
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 55,
+  "breath": true,
+  "timbre": "brass"
+}

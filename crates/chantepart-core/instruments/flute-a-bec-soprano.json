@@ -1,0 +1,33 @@
+{
+  "id": "flute-a-bec-soprano",
+  "name": "Flûte à bec soprano",
+  "family": "Flûtes",
+  "transposition": -12,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        60,
+        74
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        60,
+        79
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        60,
+        86
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 70,
+  "breath": true,
+  "timbre": "flute"
+}

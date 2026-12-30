@@ -1,0 +1,39 @@
+use std::path::Path;
+use std::sync::OnceLock;
+
+use ort::environment::Environment;
+use ort::session::{Session, builder::GraphOptimizationLevel};
+
+use crate::{Error, Result};
+
+static STATE: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
+
+/// Charge ONNX Runtime depuis `library`. Sans effet après le premier appel réussi.
+pub fn init(library: &Path) -> Result<()> {
+    STATE
+        .get_or_init(|| {
+            if !library.is_file() {
+                return Err(format!("{} est introuvable", library.display()));
+            }
+            ort::init_from(library)
+                .map_err(|e| e.to_string())?
+                .with_name("chantepart")
+                .with_telemetry(false)
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map(|_| ())
+        .map_err(|e| Error::Runtime(e.clone()))
+}
+
+pub(crate) fn session(model: &Path) -> Result<Session> {
+    let Some(Ok(environment)) = STATE.get() else {
+        return Err(Error::Runtime("moteur non initialisé".into()));
+    };
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+    Ok(Session::builder(environment)?
+        .with_optimization_level(GraphOptimizationLevel::All)?
+        .with_intra_threads(threads)?
+        .commit_from_file(model)?)
+}

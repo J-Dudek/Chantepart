@@ -1,0 +1,33 @@
+{
+  "id": "violoncelle",
+  "name": "Violoncelle",
+  "family": "Cordes",
+  "transposition": 0,
+  "clef": "F4",
+  "levels": {
+    "beginner": {
+      "range": [
+        38,
+        62
+      ],
+      "maxAccidentals": 2
+    },
+    "intermediate": {
+      "range": [
+        36,
+        67
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        36,
+        74
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 52,
+  "breath": false,
+  "timbre": "string"
+}

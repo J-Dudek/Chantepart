@@ -1,0 +1,33 @@
+{
+  "id": "saxophone-baryton",
+  "name": "Saxophone baryton",
+  "family": "Saxophones",
+  "transposition": 21,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        62,
+        79
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        60,
+        84
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        57,
+        89
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 70,
+  "breath": true,
+  "timbre": "reed-open"
+}

@@ -1,0 +1,33 @@
+{
+  "id": "hautbois",
+  "name": "Hautbois",
+  "family": "Bois",
+  "transposition": 0,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        62,
+        79
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        60,
+        84
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        58,
+        89
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 72,
+  "breath": true,
+  "timbre": "reed-open"
+}

@@ -1,0 +1,13 @@
+/target/
+node_modules/
+dist/
+.angular/
+/models/
+*.onnx
+*.part
+/apps/desktop/src-tauri/gen/
+/apps/desktop/src-tauri/lib/
+/portable/
+test-results/
+PLAN.md
+CLAUDE.md

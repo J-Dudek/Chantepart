@@ -1,0 +1,33 @@
+{
+  "id": "violon",
+  "name": "Violon",
+  "family": "Cordes",
+  "transposition": 0,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        57,
+        83
+      ],
+      "maxAccidentals": 2
+    },
+    "intermediate": {
+      "range": [
+        55,
+        88
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        55,
+        96
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 72,
+  "breath": false,
+  "timbre": "string"
+}

@@ -1,0 +1,33 @@
+{
+  "id": "euphonium-sib",
+  "name": "Euphonium si♭ (clé de sol)",
+  "family": "Cuivres",
+  "transposition": 14,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        60,
+        72
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        57,
+        79
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        54,
+        84
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 68,
+  "breath": true,
+  "timbre": "brass"
+}

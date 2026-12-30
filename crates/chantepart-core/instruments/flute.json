@@ -1,0 +1,33 @@
+{
+  "id": "flute",
+  "name": "Flûte traversière",
+  "family": "Flûtes",
+  "transposition": 0,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        64,
+        81
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        60,
+        88
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        60,
+        96
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 74,
+  "breath": true,
+  "timbre": "flute"
+}

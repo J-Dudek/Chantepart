@@ -1,0 +1,690 @@
+//! Adaptation de la mélodie à un instrument et à un niveau.
+
+use serde::{Deserialize, Serialize};
+
+use crate::analysis::Analysis;
+use crate::instrument::{self, Instrument, Level};
+use crate::key::{self, Key};
+use crate::notation::{BEAT, Note, normalise};
+use crate::rhythm::{self, Rhythm, RhythmOptions};
+use crate::transcription::RawNote;
+use crate::{Error, Result};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Options {
+    pub instrument: String,
+    pub level: Level,
+    /// Garde la tonalité de l'enregistrement, pour jouer par-dessus.
+    #[serde(default)]
+    pub keep_key: bool,
+    /// Octaves ajoutées à celle choisie automatiquement.
+    #[serde(default)]
+    pub octave: i8,
+    #[serde(default)]
+    pub rhythm: RhythmOptions,
+}
+
+/// Partition prête à être affichée, corrigée et exportée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Arrangement {
+    pub instrument: String,
+    pub level: Level,
+    pub title: String,
+    pub artist: String,
+    pub meter: u8,
+    pub tempo: f32,
+    /// Tonalité écrite pour l'instrument.
+    pub key: Key,
+    pub key_name: String,
+    /// Demi-tons entre l'enregistrement et cette partition (octaves exclues).
+    pub shift: i32,
+    /// Instant de chaque temps dans l'enregistrement, en secondes.
+    pub beats: Vec<f32>,
+    pub notes: Vec<Note>,
+    /// Remarques à montrer au musicien.
+    pub notices: Vec<String>,
+}
+
+/// Produit la partition pour un instrument et un niveau.
+pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
+    let instrument = instrument::find(&options.instrument)?;
+    if analysis.notes.is_empty() {
+        return Err(Error::NoVoice);
+    }
+    let rhythm = rhythm::track(&analysis.envelopes, &options.rhythm);
+    let tuning = key::tuning(&analysis.notes);
+    let concert = key::detect(&analysis.notes, &analysis.chroma, tuning);
+
+    let mut notes = quantise(&analysis.notes, &rhythm, tuning, options.level);
+    let fit = choose_key(&notes, concert, instrument, options);
+    let folded = transpose(&mut notes, instrument, options, &fit);
+    if options.level != Level::Expert {
+        // La réduction peut laisser des notes répétées très courtes : on les réunit.
+        merge_repeats(&mut notes);
+    }
+    normalise(&mut notes);
+    if instrument.breath {
+        mark_breaths(&mut notes, rhythm.tempo);
+    }
+    for (i, note) in notes.iter_mut().enumerate() {
+        note.id = i as u32 + 1;
+    }
+
+    let mut notices = Vec::new();
+    if fit.shift != 0 {
+        let count = fit.shift.unsigned_abs();
+        notices.push(format!(
+            "Morceau transposé de {count} demi-ton{} vers {} pour simplifier la lecture : cette \
+             partition ne peut pas se jouer par-dessus l'enregistrement.",
+            if count > 1 { "s" } else { "" },
+            if fit.shift > 0 { "l'aigu" } else { "le grave" },
+        ));
+    }
+    if folded > 0 {
+        notices.push(format!(
+            "{folded} note{} hors de portée {} changé d'octave.",
+            if folded > 1 { "s" } else { "" },
+            if folded > 1 { "ont" } else { "a" },
+        ));
+    }
+    let limit = instrument.level(options.level).max_accidentals;
+    if fit.key.fifths.abs() > limit {
+        notices.push(format!(
+            "La tonalité d'origine impose {} altérations à la clé, plus que prévu pour ce niveau.",
+            fit.key.fifths.abs()
+        ));
+    }
+
+    Ok(Arrangement {
+        instrument: instrument.id.clone(),
+        level: options.level,
+        title: analysis.title.clone(),
+        artist: analysis.artist.clone(),
+        meter: rhythm.meter,
+        tempo: rhythm.tempo,
+        key: fit.key,
+        key_name: fit.key.name(),
+        shift: fit.shift,
+        beats: rhythm.beats,
+        notes,
+        notices,
+    })
+}
+
+/// Position en temps (décimale) d'un instant de l'enregistrement.
+fn position(beats: &[f32], time: f64) -> f64 {
+    let next = beats
+        .partition_point(|b| f64::from(*b) <= time)
+        .clamp(1, beats.len() - 1);
+    let (a, b) = (f64::from(beats[next - 1]), f64::from(beats[next]));
+    (next - 1) as f64 + (time - a) / (b - a).max(1e-3)
+}
+
+struct Placed {
+    start: f64,
+    end: f64,
+    pitch: i32,
+    /// La note suivante s'enchaîne sans coupure.
+    joined: bool,
+}
+
+fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<Note> {
+    if rhythm.beats.len() < 2 {
+        return Vec::new();
+    }
+    let mut placed: Vec<Placed> = raw
+        .iter()
+        .enumerate()
+        .map(|(i, n)| Placed {
+            start: position(&rhythm.beats, n.onset),
+            end: position(&rhythm.beats, n.offset),
+            pitch: (n.pitch - tuning).round() as i32,
+            joined: raw.get(i + 1).is_some_and(|m| m.onset - n.offset < 0.03),
+        })
+        .collect();
+    let lag = usual_lag(&placed);
+    for p in &mut placed {
+        p.start = (p.start - lag).max(0.0);
+        p.end = (p.end - lag).max(p.start);
+    }
+
+    let beat = f64::from(BEAT);
+    // Durée (en temps) sous laquelle une note est considérée comme un ornement.
+    let ornament = match level {
+        Level::Beginner => 0.3,
+        Level::Intermediate => 0.17,
+        Level::Expert => 0.09,
+    };
+    absorb_ornaments(&mut placed, ornament);
+
+    let triplets = match level {
+        Level::Expert => triplet_beats(&placed),
+        _ => Default::default(),
+    };
+    let snap = |x: f64| -> u32 {
+        let grid = match level {
+            Level::Beginner => 6.0,
+            Level::Intermediate => 3.0,
+            Level::Expert if triplets.contains(&(x.floor() as u32)) => 4.0,
+            Level::Expert => 3.0,
+        };
+        ((x * beat / grid).round() * grid) as u32
+    };
+    let smallest = if level == Level::Beginner { 6 } else { 3 };
+    let mut notes: Vec<(Note, bool)> = Vec::new();
+    for p in &placed {
+        let start = snap(p.start);
+        let duration = snap(p.end).max(start + smallest) - start;
+        let note = Note {
+            id: 0,
+            start,
+            duration,
+            pitch: p.pitch,
+            slur: false,
+            breath: false,
+        };
+        if let Some((last, joined)) = notes.last_mut() {
+            if last.start >= note.start {
+                // Deux notes au même endroit : la plus longue porte la mélodie.
+                if note.duration > last.duration {
+                    *last = Note {
+                        start: last.start,
+                        ..note
+                    };
+                    *joined = p.joined;
+                }
+                continue;
+            }
+            last.duration = last.duration.min(note.start - last.start);
+        }
+        notes.push((note, p.joined));
+    }
+
+    if level == Level::Beginner {
+        straighten_syncopation(&mut notes);
+    }
+    // Les micro-silences entre deux notes sont des articulations, pas des soupirs.
+    let gap = match level {
+        Level::Beginner => 12,
+        Level::Intermediate => 6,
+        Level::Expert => 3,
+    };
+    for i in 0..notes.len() {
+        let next = notes.get(i + 1).map(|n| n.0.start);
+        let joined = notes[i].1;
+        let note = &mut notes[i].0;
+        if let Some(next) = next {
+            if next - note.end() <= gap {
+                note.duration = next - note.start;
+            }
+            // Un passage rapide sur une même syllabe se joue lié.
+            note.slur = level != Level::Beginner && joined && note.duration <= 6;
+        }
+        if level == Level::Beginner {
+            simplify_end(note, next);
+        }
+    }
+    let mut notes: Vec<Note> = notes.into_iter().map(|n| n.0).collect();
+    // On ne lie pas deux notes identiques : ce serait une tenue.
+    for i in 1..notes.len() {
+        if notes[i].pitch == notes[i - 1].pitch || notes[i - 1].end() != notes[i].start {
+            notes[i - 1].slur = false;
+        }
+    }
+    if let Some(last) = notes.last_mut() {
+        last.slur = false;
+    }
+    notes
+}
+
+/// Retard (ou avance) habituel du chanteur sur la pulsation, en temps.
+fn usual_lag(placed: &[Placed]) -> f64 {
+    (-12..=12)
+        .map(|k| f64::from(k) * 0.01)
+        .map(|lag| {
+            let cost: f64 = placed
+                .iter()
+                .map(|p| {
+                    let x = (p.start - lag) * 4.0;
+                    (x - x.round()).powi(2)
+                })
+                .sum::<f64>()
+                / placed.len().max(1) as f64;
+            (cost + lag * lag * 0.5, lag)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(0.0, |b| b.1)
+}
+
+/// Fond les notes très brèves dans leur voisine immédiate.
+fn absorb_ornaments(placed: &mut Vec<Placed>, limit: f64) {
+    let mut i = 0;
+    while i < placed.len() {
+        if placed[i].end - placed[i].start >= limit || placed.len() == 1 {
+            i += 1;
+            continue;
+        }
+        let short = placed.remove(i);
+        if short.joined && i < placed.len() {
+            // Appoggiature : la note principale commence à la place de l'ornement.
+            placed[i].start = short.start;
+        } else if i > 0 && short.start - placed[i - 1].end < 0.05 {
+            placed[i - 1].end = short.end;
+            placed[i - 1].joined = short.joined;
+        } else if limit < 0.2 || short.end - short.start > limit * 0.6 {
+            // Note isolée et brève mais bien réelle : on la garde.
+            placed.insert(i, short);
+            i += 1;
+        }
+    }
+}
+
+/// Temps dont les attaques tombent nettement mieux sur des triolets.
+fn triplet_beats(placed: &[Placed]) -> std::collections::HashSet<u32> {
+    let mut beats: std::collections::BTreeMap<u32, Vec<f64>> = Default::default();
+    for p in placed {
+        beats
+            .entry(p.start.floor() as u32)
+            .or_default()
+            .push(p.start.fract());
+    }
+    let cost = |points: &[f64], parts: f64| -> f64 {
+        points
+            .iter()
+            .map(|x| (x - (x * parts).round() / parts).powi(2))
+            .sum()
+    };
+    beats
+        .into_iter()
+        .filter(|(_, points)| {
+            let inner = points.iter().filter(|x| (0.2..0.8).contains(*x)).count();
+            inner >= 2 && points.len() <= 3 && cost(points, 3.0) < cost(points, 4.0) * 0.4
+        })
+        .map(|(beat, _)| beat)
+        .collect()
+}
+
+/// Débutant : une attaque à contretemps n'est gardée que dans une paire de croches.
+fn straighten_syncopation(notes: &mut [(Note, bool)]) {
+    for i in 0..notes.len() {
+        let (start, end) = (notes[i].0.start, notes[i].0.end());
+        if start.is_multiple_of(BEAT) {
+            continue;
+        }
+        let beat = start / BEAT * BEAT;
+        let paired = i > 0 && notes[i - 1].0.start == beat;
+        if paired {
+            continue;
+        }
+        // Le temps est libre : la note s'y installe.
+        notes[i].0.start = beat;
+        notes[i].0.duration = end - beat;
+        if i > 0 {
+            let limit = beat - notes[i - 1].0.start;
+            notes[i - 1].0.duration = notes[i - 1].0.duration.min(limit);
+        }
+    }
+}
+
+/// Débutant : une note suivie d'un silence s'arrête sur un temps.
+fn simplify_end(note: &mut Note, next: Option<u32>) {
+    if next == Some(note.end()) || note.end().is_multiple_of(BEAT) {
+        return;
+    }
+    let up = note.end().next_multiple_of(BEAT);
+    if next.is_none_or(|n| up <= n) {
+        note.duration = up - note.start;
+    }
+}
+
+fn merge_repeats(notes: &mut Vec<Note>) {
+    let mut i = 1;
+    while i < notes.len() {
+        let same = notes[i].pitch == notes[i - 1].pitch && notes[i - 1].end() == notes[i].start;
+        if same && notes[i].duration <= 3 {
+            notes[i - 1].duration += notes[i].duration;
+            notes.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+struct Fit {
+    key: Key,
+    shift: i32,
+    /// Transposition totale entre le son réel et la note écrite, octave comprise.
+    total: i32,
+}
+
+/// Choisit la tonalité et l'octave les plus confortables.
+fn choose_key(notes: &[Note], concert: Key, instrument: &Instrument, options: &Options) -> Fit {
+    let level = instrument.level(options.level);
+    let fits = |shift: i32| concert.transpose(shift + instrument.transposition);
+    let mut shifts: Vec<i32> = if options.keep_key || options.level == Level::Expert {
+        vec![0]
+    } else {
+        (-6..=6)
+            .filter(|s| fits(*s).fifths.abs() <= level.max_accidentals)
+            .collect()
+    };
+    if shifts.is_empty() {
+        shifts.push(0);
+    }
+    shifts
+        .into_iter()
+        .map(|shift| {
+            let (octave, strain) = best_octave(
+                notes,
+                shift + instrument.transposition,
+                instrument,
+                level.range,
+            );
+            let key = fits(shift);
+            // Rester dans le ton d'origine vaut un petit effort de lecture ou de tessiture.
+            let moved = if shift == 0 {
+                0.0
+            } else {
+                0.5 + f64::from(shift.abs()) * 0.1
+            };
+            let cost = strain * 6.0 + moved + f64::from(key.fifths.abs()) * 0.08;
+            let total = shift + instrument.transposition + octave * 12;
+            (cost, Fit { key, shift, total })
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("au moins une tonalité candidate")
+        .1
+}
+
+/// Octave qui garde le plus de notes dans la tessiture ; rend aussi l'inconfort restant.
+fn best_octave(notes: &[Note], shift: i32, instrument: &Instrument, range: [i32; 2]) -> (i32, f64) {
+    let total: f64 = notes
+        .iter()
+        .map(|n| f64::from(n.duration))
+        .sum::<f64>()
+        .max(1.0);
+    (-6..=6)
+        .map(|octave| {
+            let (mut outside, mut sum) = (0.0, 0.0);
+            for n in notes {
+                let pitch = n.pitch + shift + octave * 12;
+                let weight = f64::from(n.duration) / total;
+                if pitch < range[0] || pitch > range[1] {
+                    outside += weight;
+                }
+                sum += f64::from(pitch) * weight;
+            }
+            let distance = (sum - f64::from(instrument.centre)).abs();
+            (octave, outside + distance * 0.01)
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((0, 0.0))
+}
+
+/// Applique la transposition et ramène dans la tessiture les notes qui en sortent.
+/// Rend leur nombre.
+fn transpose(notes: &mut [Note], instrument: &Instrument, options: &Options, fit: &Fit) -> usize {
+    let [low, high] = instrument.level(options.level).range;
+    let total = fit.total + i32::from(options.octave.clamp(-3, 3)) * 12;
+    let mut folded = 0;
+    for note in notes {
+        let wanted = note.pitch + total;
+        let mut pitch = wanted;
+        while pitch < low {
+            pitch += 12;
+        }
+        while pitch > high {
+            pitch -= 12;
+        }
+        folded += usize::from(pitch != wanted);
+        note.pitch = pitch;
+    }
+    folded
+}
+
+/// Place une respiration dans les longues phrases sans silence.
+fn mark_breaths(notes: &mut [Note], tempo: f32) {
+    // Environ sept secondes de souffle.
+    let limit = (7.0 * tempo / 60.0 * BEAT as f32) as u32;
+    let mut phrase = 0;
+    for i in 0..notes.len() {
+        let next = notes.get(i + 1).map(|n| n.start);
+        if next != Some(notes[i].end()) {
+            phrase = i + 1;
+            continue;
+        }
+        if notes[i].end() - notes[phrase].start < limit {
+            continue;
+        }
+        // On respire après la plus longue note de la seconde moitié de la phrase.
+        let half = notes[phrase].start + limit / 2;
+        let best = (phrase..=i)
+            .filter(|k| notes[*k].end() > half && !notes[*k].slur)
+            .max_by_key(|k| (notes[*k].duration, *k));
+        if let Some(k) = best {
+            notes[k].breath = true;
+            phrase = k + 1;
+        } else {
+            phrase = i + 1;
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::rhythm::Envelopes;
+
+    /// Analyse fictive : une mélodie parfaitement en place à 120 à la noire.
+    pub(crate) fn analysis(melody: &[(f64, f64, f32)]) -> Analysis {
+        let end = melody.last().map_or(0.0, |n| n.0 + n.1) / 2.0 + 2.0;
+        let frames = (end * 100.0) as usize;
+        let pulse = |every: usize| -> Vec<u8> {
+            (0..frames)
+                .map(|t| if t % every < 2 { 255 } else { 0 })
+                .collect()
+        };
+        Analysis {
+            title: "Essai".into(),
+            artist: "Anonyme".into(),
+            duration: end as f32,
+            notes: melody
+                .iter()
+                .map(|(start, length, pitch)| RawNote {
+                    onset: start / 2.0,
+                    offset: (start + length) / 2.0,
+                    pitch: *pitch,
+                })
+                .collect(),
+            envelopes: Envelopes {
+                onset: pulse(50),
+                bass: pulse(200),
+                harmony: pulse(200),
+            },
+            chroma: [0.0; 12],
+        }
+    }
+
+    fn options(instrument: &str, level: Level) -> Options {
+        Options {
+            instrument: instrument.into(),
+            level,
+            keep_key: false,
+            octave: 0,
+            rhythm: RhythmOptions {
+                tempo: Some(120.0),
+                meter: Some(4),
+                downbeat_shift: 0,
+            },
+        }
+    }
+
+    /// Au clair de la lune, en do (positions et durées en temps).
+    pub(crate) fn clair() -> Vec<(f64, f64, f32)> {
+        vec![
+            (0., 1., 60.),
+            (1., 1., 60.),
+            (2., 1., 60.),
+            (3., 1., 62.),
+            (4., 2., 64.),
+            (6., 2., 62.),
+            (8., 1., 60.),
+            (9., 1., 64.),
+            (10., 1., 62.),
+            (11., 1., 62.),
+            (12., 4., 60.),
+        ]
+    }
+
+    #[test]
+    fn melodie_simple_restituee_a_l_identique() {
+        for level in Level::ALL {
+            let mut opts = options("clarinette-sib", level);
+            opts.keep_key = true;
+            let a = arrange(&analysis(&clair()), &opts).unwrap();
+            let durations: Vec<u32> = a.notes.iter().map(|n| n.duration).collect();
+            assert_eq!(
+                durations,
+                [12, 12, 12, 12, 24, 24, 12, 12, 12, 12, 48],
+                "{level:?}"
+            );
+            // Clarinette si♭ : un ton au-dessus, à l'octave près.
+            assert_eq!(a.notes[0].pitch.rem_euclid(12), 2);
+            assert_eq!(a.key.fifths, 2);
+            let intervals: Vec<i32> = a
+                .notes
+                .windows(2)
+                .map(|w| w[1].pitch - w[0].pitch)
+                .collect();
+            assert_eq!(intervals, [0, 0, 2, 2, -2, -2, 4, -2, 0, -2]);
+        }
+    }
+
+    #[test]
+    fn chaque_instrument_respecte_sa_tessiture() {
+        let wild: Vec<(f64, f64, f32)> = (0..40)
+            .map(|i| (f64::from(i), 1.0, 45.0 + ((i * 17) % 37) as f32))
+            .collect();
+        for instrument in instrument::all() {
+            for level in Level::ALL {
+                let a = arrange(&analysis(&wild), &options(&instrument.id, level)).unwrap();
+                let [low, high] = instrument.level(level).range;
+                assert!(
+                    a.notes.iter().all(|n| (low..=high).contains(&n.pitch)),
+                    "{}",
+                    instrument.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn les_armures_restent_simples() {
+        // Le même air dans les douze tons.
+        for shift in 0..12 {
+            let song: Vec<_> = clair()
+                .into_iter()
+                .map(|(s, d, p)| (s, d, p + shift as f32))
+                .collect();
+            for instrument in instrument::all() {
+                for level in [Level::Beginner, Level::Intermediate] {
+                    let a = arrange(&analysis(&song), &options(&instrument.id, level)).unwrap();
+                    assert!(a.key.fifths.abs() <= instrument.level(level).max_accidentals);
+                }
+                let expert =
+                    arrange(&analysis(&song), &options(&instrument.id, Level::Expert)).unwrap();
+                assert_eq!(expert.shift, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn garder_la_tonalite_de_l_enregistrement() {
+        let song: Vec<_> = clair()
+            .into_iter()
+            .map(|(s, d, p)| (s, d, p + 1.0))
+            .collect();
+        let mut opts = options("saxophone-alto", Level::Beginner);
+        assert_ne!(arrange(&analysis(&song), &opts).unwrap().shift, 0);
+        opts.keep_key = true;
+        let kept = arrange(&analysis(&song), &opts).unwrap();
+        assert_eq!(kept.shift, 0);
+        assert!(!kept.notices.is_empty());
+    }
+
+    #[test]
+    fn debutant_sans_double_croche_ni_syncope() {
+        let busy = vec![
+            (0., 0.25, 60.),
+            (0.25, 0.25, 62.),
+            (0.5, 0.5, 64.),
+            (1.5, 1., 65.),
+            (2.5, 1.0, 67.),
+            (3.5, 0.5, 65.),
+            (4., 0.75, 64.),
+            (4.75, 0.25, 62.),
+            (5., 1.5, 60.),
+        ];
+        let a = arrange(&analysis(&busy), &options("flute", Level::Beginner)).unwrap();
+        for (i, n) in a.notes.iter().enumerate() {
+            assert!(n.start % 6 == 0 && n.duration % 6 == 0, "{n:?}");
+            if n.start % 12 != 0 {
+                assert_eq!(a.notes[i - 1].start, n.start - 6, "syncope {n:?}");
+            }
+        }
+        let b = arrange(&analysis(&busy), &options("flute", Level::Expert)).unwrap();
+        assert_eq!(b.notes.len(), busy.len());
+    }
+
+    #[test]
+    fn expert_reconnait_les_triolets() {
+        let third = 1.0 / 3.0;
+        let song = vec![
+            (0., third, 60.),
+            (third, third, 62.),
+            (2. * third, third, 64.),
+            (1., 1., 65.),
+            (2., 0.5, 64.),
+            (2.5, 0.5, 62.),
+            (3., 1., 60.),
+        ];
+        let a = arrange(&analysis(&song), &options("flute", Level::Expert)).unwrap();
+        let starts: Vec<u32> = a.notes.iter().map(|n| n.start - a.notes[0].start).collect();
+        assert_eq!(starts, [0, 4, 8, 12, 24, 30, 36]);
+    }
+
+    #[test]
+    fn corrige_un_chanteur_en_retard_et_un_diapason_bas() {
+        let song: Vec<_> = clair()
+            .into_iter()
+            .map(|(s, d, p)| (s + 0.08, d - 0.1, p - 0.35))
+            .collect();
+        let a = arrange(&analysis(&song), &options("flute", Level::Intermediate)).unwrap();
+        let clean = arrange(&analysis(&clair()), &options("flute", Level::Intermediate)).unwrap();
+        assert_eq!(a.notes, clean.notes);
+    }
+
+    #[test]
+    fn respirations_pour_les_vents_seulement() {
+        let song: Vec<_> = (0..64)
+            .map(|i| (f64::from(i), 1.0, 60.0 + (i % 5) as f32))
+            .collect();
+        let breaths = |id: &str| {
+            let a = arrange(&analysis(&song), &options(id, Level::Intermediate)).unwrap();
+            a.notes.iter().filter(|n| n.breath).count()
+        };
+        assert!(breaths("clarinette-sib") >= 3);
+        assert_eq!(breaths("violon"), 0);
+    }
+
+    #[test]
+    fn sans_chant_ni_instrument() {
+        assert!(matches!(
+            arrange(&analysis(&[]), &options("flute", Level::Expert)),
+            Err(Error::NoVoice)
+        ));
+        assert!(arrange(&analysis(&clair()), &options("ocarina", Level::Expert)).is_err());
+    }
+}

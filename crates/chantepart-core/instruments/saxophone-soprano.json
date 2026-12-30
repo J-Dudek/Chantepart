@@ -1,0 +1,33 @@
+{
+  "id": "saxophone-soprano",
+  "name": "Saxophone soprano",
+  "family": "Saxophones",
+  "transposition": 2,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        62,
+        79
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        60,
+        84
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        58,
+        89
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 71,
+  "breath": true,
+  "timbre": "reed-open"
+}

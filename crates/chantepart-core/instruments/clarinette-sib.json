@@ -1,0 +1,33 @@
+{
+  "id": "clarinette-sib",
+  "name": "Clarinette si♭",
+  "family": "Clarinettes",
+  "transposition": 2,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        52,
+        69
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        52,
+        84
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        52,
+        91
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 65,
+  "breath": true,
+  "timbre": "reed-closed"
+}

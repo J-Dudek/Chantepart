@@ -1,0 +1,31 @@
+//! Moteur de Chantepart : du chant enregistré à la partition.
+//!
+//! Chaîne de traitement :
+//! 1. [`audio`] décode le fichier et le ramène à 44,1 kHz stéréo ;
+//! 2. [`separation`] isole la voix ;
+//! 3. [`transcription`] transforme la voix en notes ;
+//! 4. [`rhythm`] retrouve la pulsation et les mesures ;
+//! 5. [`arrange`] adapte la mélodie à un instrument et à un niveau ;
+//! 6. [`musicxml`], [`midi`] et [`pdf`] exportent le résultat.
+
+pub mod analysis;
+pub mod arrange;
+pub mod audio;
+mod dsp;
+pub mod error;
+pub mod instrument;
+pub mod key;
+pub mod midi;
+pub mod models;
+pub mod musicxml;
+pub mod notation;
+pub mod pdf;
+pub mod progress;
+pub mod project;
+pub mod rhythm;
+mod runtime;
+pub mod separation;
+pub mod transcription;
+
+pub use error::{Error, Result};
+pub use runtime::init as init_runtime;

@@ -1,0 +1,33 @@
+{
+  "id": "clarinette-basse",
+  "name": "Clarinette basse",
+  "family": "Clarinettes",
+  "transposition": 14,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [
+        52,
+        69
+      ],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [
+        52,
+        79
+      ],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [
+        51,
+        87
+      ],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 62,
+  "breath": true,
+  "timbre": "reed-closed"
+}
