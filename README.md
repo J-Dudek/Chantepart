@@ -54,10 +54,14 @@ seule n'en donne pas.
 
 ## Installer
 
+Il n'y a rien à installer ni à compiler. Téléchargez l'archive de votre système sur la
+[page des versions](https://github.com/J-Dudek/chantepart/releases/latest).
+
 - **Windows** : décompressez le `.zip` et lancez `Chantepart.exe`. Le programme n'est pas signé : Windows
   peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
   WebView2 est nécessaire ; il est déjà présent sur Windows 11 et sur les Windows 10 à jour.
-- **Linux** : rendez l'`.AppImage` exécutable et lancez-la.
+- **Linux** (Ubuntu 22.04, Debian 12, Fedora ou plus récent) : décompressez le `.tar.gz` et lancez
+  `Chantepart.AppImage`.
 
 Prévoyez 4 Go de mémoire vive libre. Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ
 3 minutes d'analyse.
@@ -66,7 +70,8 @@ Au premier lancement, l'application télécharge ses deux modèles d'analyse (11
 empreinte. Sur un poste sans accès à GitHub, ils peuvent être importés à la main.
 
 **Données.** Tant que `portable.txt` est à côté du programme, tout est rangé dans `donnees-chantepart`, au
-même endroit. Sous Linux, créez ce dossier à côté de l'AppImage pour obtenir le même effet.
+même endroit. Sous Linux, ce dossier est déjà à côté de l'AppImage ; sans lui, tout irait dans votre dossier
+personnel.
 
 ## Raccourcis de l'éditeur
 
@@ -111,6 +116,8 @@ une clarinette si♭). Les tests vérifient la cohérence du profil.
 
 ## Développer
 
+Cette partie ne concerne que ceux qui modifient le code.
+
 Il faut Rust 1.96 ou plus récent, Node 24 et, sous Linux, `libwebkit2gtk-4.1-dev`, `librsvg2-dev`,
 `libasound2-dev` et `patchelf`. Toutes les commandes se lancent depuis la racine du dépôt.
 
@@ -120,7 +127,8 @@ npm --prefix apps/desktop ci
 npm --prefix apps/desktop run tauri dev    # lance l'application (Ctrl+C pour l'arrêter)
 ```
 
-Tests et version portable :
+Tests et version portable (sous Linux, celle-ci demande aussi `gstreamer1.0-plugins-good`,
+`gstreamer1.0-pulseaudio` et `gstreamer1.0-alsa`) :
 
 ```sh
 npm --prefix apps/desktop test

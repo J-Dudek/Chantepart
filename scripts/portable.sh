@@ -22,8 +22,16 @@ if [ "$system" = windows ]; then
   (cd "$out" && 7z a -tzip -bso0 "Chantepart-$version-windows-x64-portable.zip" Chantepart)
   rm -r "$folder"
 else
+  rm -rf "$root/target/release/bundle/appimage"
   npx tauri build --bundles appimage
-  cp "$root"/target/release/bundle/appimage/*.AppImage "$out/Chantepart-$version-linux-x64.AppImage"
-  chmod +x "$out"/*.AppImage
+  # Une archive garde le droit d'exécution, que le navigateur retire à une AppImage seule.
+  folder="$out/Chantepart"
+  mkdir -p "$folder/donnees-chantepart"
+  cp "$root"/target/release/bundle/appimage/*.AppImage "$folder/Chantepart.AppImage"
+  chmod +x "$folder/Chantepart.AppImage"
+  cp "$root/LICENSE" "$folder/LICENCE.txt"
+  cp "$root/LICENCES-TIERCES.md" "$folder/"
+  tar -czf "$out/Chantepart-$version-linux-x64-portable.tar.gz" -C "$out" Chantepart
+  rm -r "$folder"
 fi
 ls -lh "$out"

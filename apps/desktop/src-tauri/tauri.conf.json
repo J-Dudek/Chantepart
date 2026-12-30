@@ -23,6 +23,15 @@
     "shortDescription": "Du chant enregistré à la partition",
     "copyright": "© 2026 Julien Dudek",
     "resources": { "lib/": "lib/" },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true,
+        "files": {
+          "/usr/lib/gstreamer-1.0/libgstalsa.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstalsa.so",
+          "/usr/lib/gstreamer-1.0/libgstpulseaudio.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstpulseaudio.so"
+        }
+      }
+    },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.icns"]
   }
 }

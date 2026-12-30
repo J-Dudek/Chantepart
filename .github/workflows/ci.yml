@@ -85,7 +85,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nom: linux, os: ubuntu-24.04 }
+          # La plus ancienne version visée : l'AppImage ne marche que sur celles-ci et les suivantes.
+          - { nom: linux, os: ubuntu-22.04 }
           - { nom: windows, os: windows-2025 }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -102,7 +103,7 @@ jobs:
           node-version: 24
       - name: Bibliothèques système
         if: matrix.nom == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev patchelf
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-alsa
       - run: ./scripts/onnxruntime.sh ${{ matrix.nom }}
       - run: npm ci
         working-directory: apps/desktop
@@ -141,9 +142,38 @@ jobs:
           path: portable/*
           if-no-files-found: error
 
+  essai-linux:
+    name: Essai sur ${{ matrix.image }}
+    needs: paquets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            installe: apt-get update && apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 fontconfig
+          - image: ubuntu:26.04
+            installe: apt-get update && apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 fontconfig
+          - image: debian:12
+            installe: apt-get update && apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 fontconfig
+          - image: fedora:latest
+            installe: dnf install -y xorg-x11-server-Xvfb xauth xdotool ImageMagick mesa-libEGL mesa-libGL mesa-libgbm alsa-lib harfbuzz fribidi fontconfig which findutils
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    steps:
+      # Aucun outil de développement : seulement ce qu'un bureau Linux contient déjà.
+      - run: ${{ matrix.installe }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chantepart-linux
+          path: portable
+      - run: ./scripts/essai-linux.sh portable/*.tar.gz
+
   publication:
     name: Publication
-    needs: paquets
+    needs: [paquets, essai-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -151,6 +181,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: chantepart-*
           merge-multiple: true
           path: portable
       - name: Empreintes et publication
