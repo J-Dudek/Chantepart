@@ -50,6 +50,25 @@ const TRANSCRIBER: ModelInfo = ModelInfo {
     sha256: "00ba0c64115b6b874d9ea4afd3e6cf822abda2a04e52569233b0a044fd40e4e8",
 };
 
+/// Facultatif : installé quand l'utilisateur demande les paroles.
+pub const LYRICS: ModelInfo = ModelInfo {
+    name: "Parakeet TDT 0.6B v3",
+    role: "Reconnaît les paroles chantées",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    licence: "CC BY 4.0 (NVIDIA)",
+    size: 488_140_948,
+    file: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+    sha256: "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
+};
+
+const LYRICS_FILES: [&str; 5] = [
+    "encoder.int8.onnx",
+    "encoder.int8.weights",
+    "decoder.int8.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+];
+
 pub const ALL: [ModelInfo; 2] = [SEPARATOR, TRANSCRIBER];
 
 /// Fichiers extraits de l'archive GAME. Rien d'autre n'en sort.
@@ -61,6 +80,7 @@ const GAME_FILES: [&str; 4] = [
 ];
 /// Taille maximale d'un fichier extrait.
 const MAX_ENTRY: u64 = 64 * 1024 * 1024;
+const MAX_LYRICS_ENTRY: u64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Models {
@@ -84,6 +104,14 @@ impl Models {
         self.dir.join("game-1.0.3-small")
     }
 
+    pub fn lyrics(&self) -> PathBuf {
+        self.dir.join("parakeet-tdt-0.6b-v3")
+    }
+
+    pub fn has_lyrics(&self) -> bool {
+        LYRICS_FILES.iter().all(|f| self.lyrics().join(f).is_file())
+    }
+
     /// Modèles encore à installer.
     pub fn missing(&self) -> Vec<ModelInfo> {
         let mut out = Vec::new();
@@ -100,16 +128,24 @@ impl Models {
 
     /// Télécharge ce qui manque.
     pub fn install(&self, job: &Job) -> Result<()> {
-        let missing = self.missing();
-        let total: u64 = missing.iter().map(|m| m.size).sum();
+        self.fetch(&self.missing(), job)
+    }
+
+    /// Télécharge le modèle des paroles.
+    pub fn install_lyrics(&self, job: &Job) -> Result<()> {
+        self.fetch(&[LYRICS], job)
+    }
+
+    fn fetch(&self, wanted: &[ModelInfo], job: &Job) -> Result<()> {
+        let total: u64 = wanted.iter().map(|m| m.size).sum();
         let mut done = 0;
         std::fs::create_dir_all(&self.dir).map_err(|e| Error::file(&self.dir, e))?;
-        for model in missing {
+        for model in wanted {
             let partial = self.dir.join(format!("{}.part", model.file));
-            let result = download(&model, &partial, |bytes| {
+            let result = download(model, &partial, |bytes| {
                 job.step(Stage::Download, (done + bytes) as f32 / total as f32)
             })
-            .and_then(|()| self.adopt(&model, &partial));
+            .and_then(|()| self.adopt(model, &partial));
             let _ = std::fs::remove_file(&partial);
             result?;
             done += model.size;
@@ -125,6 +161,7 @@ impl Models {
             .len();
         let model = ALL
             .into_iter()
+            .chain([LYRICS])
             .find(|m| m.size == size)
             .ok_or_else(|| Error::Checksum(file_name(source)))?;
         let copy = self.dir.join(format!("{}.part", model.file));
@@ -143,6 +180,9 @@ impl Models {
         if model.file == SEPARATOR.file {
             let target = self.separator();
             return std::fs::rename(file, &target).map_err(|e| Error::file(target, e));
+        }
+        if model.file == LYRICS.file {
+            return unpack(file, &self.lyrics());
         }
         extract(file, &self.transcriber())
     }
@@ -181,6 +221,45 @@ fn extract(archive: &Path, target: &Path) -> Result<()> {
         write_atomic(&target.join(name), &data)?;
     }
     Ok(())
+}
+
+/// Extrait les fichiers du modèle des paroles, trop gros pour tenir en mémoire.
+fn unpack(archive: &Path, target: &Path) -> Result<()> {
+    let bad = |e: std::io::Error| Error::Checksum(e.to_string());
+    let file = File::open(archive).map_err(|e| Error::file(archive, e))?;
+    // Rien n'apparaît sous son nom définitif avant d'être complet.
+    let partial = target.with_extension("part");
+    let _ = std::fs::remove_dir_all(&partial);
+    std::fs::create_dir_all(&partial).map_err(|e| Error::file(&partial, e))?;
+    let result = (|| {
+        let mut found = 0;
+        let mut tar = tar::Archive::new(bzip2::read::BzDecoder::new(file));
+        for entry in tar.entries().map_err(bad)? {
+            let mut entry = entry.map_err(bad)?;
+            let path = entry.path().map_err(bad)?;
+            // On cherche des noms connus : le chemin de l'archive n'est jamais utilisé.
+            let Some(name) = LYRICS_FILES
+                .into_iter()
+                .find(|f| path.file_name().is_some_and(|n| n == *f))
+            else {
+                continue;
+            };
+            if !entry.header().entry_type().is_file() || entry.size() > MAX_LYRICS_ENTRY {
+                return Err(Error::Checksum(name.into()));
+            }
+            let place = partial.join(name);
+            let mut out = File::create(&place).map_err(|e| Error::file(&place, e))?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| Error::file(&place, e))?;
+            found += 1;
+        }
+        if found != LYRICS_FILES.len() {
+            return Err(Error::Checksum(LYRICS.file.into()));
+        }
+        let _ = std::fs::remove_dir_all(target);
+        std::fs::rename(&partial, target).map_err(|e| Error::file(target, e))
+    })();
+    let _ = std::fs::remove_dir_all(&partial);
+    result
 }
 
 fn sha256(path: &Path) -> Result<String> {
@@ -289,9 +368,40 @@ mod tests {
     }
 
     #[test]
+    fn archive_des_paroles() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("a.tar.bz2");
+        let write = |names: &[&str]| {
+            let file = File::create(&archive).unwrap();
+            let mut tar = tar::Builder::new(bzip2::write::BzEncoder::new(
+                file,
+                bzip2::Compression::fast(),
+            ));
+            for name in names {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(1);
+                header.set_cksum();
+                tar.append_data(&mut header, format!("modele/{name}"), &b"x"[..])
+                    .unwrap();
+            }
+            tar.into_inner().unwrap().finish().unwrap();
+        };
+        let models = Models::new(dir.path().join("m"));
+        write(&LYRICS_FILES[1..]);
+        assert!(unpack(&archive, &models.lyrics()).is_err());
+        assert!(!models.has_lyrics());
+        write(&[&LYRICS_FILES[..], &["intrus.sh"]].concat());
+        unpack(&archive, &models.lyrics()).unwrap();
+        assert!(models.has_lyrics());
+        assert_eq!(std::fs::read_dir(models.lyrics()).unwrap().count(), 5);
+        assert_eq!(std::fs::read_dir(models.dir()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn adresses_securisees() {
         assert!(
             ALL.iter()
+                .chain([&LYRICS])
                 .all(|m| m.url.starts_with("https://github.com/") && m.sha256.len() == 64)
         );
     }

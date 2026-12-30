@@ -10,21 +10,26 @@
 //! 5. [`arrange`] adapte la mélodie à un instrument et à un niveau ;
 //! 6. [`musicxml`], [`midi`] et [`pdf`] exportent le résultat.
 
+mod adpcm;
 pub mod analysis;
 pub mod arrange;
 pub mod audio;
+pub mod chords;
 mod dsp;
 pub mod error;
 pub mod instrument;
 pub mod key;
 pub mod lead;
+pub mod lyrics;
 pub mod midi;
 pub mod models;
 pub mod musicxml;
 pub mod notation;
+pub mod patch;
 pub mod pdf;
 pub mod progress;
 pub mod project;
+mod repeats;
 pub mod rhythm;
 mod runtime;
 pub mod separation;

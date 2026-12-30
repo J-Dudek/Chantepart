@@ -32,6 +32,8 @@ pub struct RhythmOptions {
     pub meter: Option<u8>,
     /// Décalage du premier temps, en temps.
     pub downbeat_shift: i8,
+    /// Temps divisés en trois (6/8, 9/8, 12/8) ; déterminé par la mélodie si absent.
+    pub compound: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -467,6 +469,7 @@ mod tests {
             tempo: Some(60.0),
             meter: Some(2),
             downbeat_shift: 0,
+            compound: None,
         };
         let found = track(&env, &options);
         assert!((found.tempo - 60.0).abs() < 1.0);

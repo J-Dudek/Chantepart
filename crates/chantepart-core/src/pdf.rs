@@ -17,6 +17,8 @@ const MAX_SVG: usize = 20 * 1024 * 1024;
 pub enum Paper {
     A4,
     A5,
+    /// Carton de lyre : A5 couché, en gros caractères.
+    Lyre,
 }
 
 impl Paper {
@@ -24,6 +26,7 @@ impl Paper {
         match self {
             Self::A4 => (595.28, 841.89),
             Self::A5 => (419.53, 595.28),
+            Self::Lyre => (595.28, 419.53),
         }
     }
 }

@@ -47,5 +47,7 @@ fn builder() -> Result<SessionBuilder> {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     Ok(Session::builder(environment)?
         .with_optimization_level(GraphOptimizationLevel::All)?
+        // Le plan mémoire double l'occupation pour aucun gain de vitesse mesurable.
+        .with_memory_pattern(false)?
         .with_intra_threads(cores - cores / 8)?)
 }

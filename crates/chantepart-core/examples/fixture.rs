@@ -52,6 +52,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         chroma: [0.0; 12],
         lead: Vec::new(),
+        // Do majeur et sol majeur en alternance, une mesure (deux secondes) chacun.
+        chromas: (0..clock as usize * 2)
+            .map(|t| {
+                let root = if t / 8 % 2 == 0 { 0 } else { 7 };
+                let mut frame = [0; 24];
+                for step in [0, 4, 7] {
+                    frame[(root + step) % 12] = 200;
+                }
+                frame[12 + root] = 200;
+                frame
+            })
+            .collect(),
+        loop_period: None,
+        words: Vec::new(),
     };
     let score = arrange(
         &analysis,
@@ -64,17 +78,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tempo: Some(120.0),
                 meter: Some(4),
                 downbeat_shift: 0,
+                compound: None,
             },
             spoken: Default::default(),
             follow: Default::default(),
+            shift: None,
         },
+        &[],
     )?;
     println!(
         "{}",
         serde_json::to_string(&json!({
             "instruments": instrument::all(),
             "score": score,
-            "xml": musicxml::export(&score)?,
+            "engraving": musicxml::export(&score, &Default::default())?,
         }))?
     );
     Ok(())

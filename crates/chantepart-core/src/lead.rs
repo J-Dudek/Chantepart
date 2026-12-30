@@ -40,16 +40,22 @@ struct Activity {
 }
 
 /// Relève la mélodie de `accompaniment` (mono, 44,1 kHz).
-pub fn melody(accompaniment: &[f32], job: &Job) -> Result<Vec<RawNote>> {
+///
+/// Rend aussi la durée de la boucle, en secondes, si le morceau en répète une.
+pub fn melody(accompaniment: &[f32], job: &Job) -> Result<(Vec<RawNote>, Option<f32>)> {
     let mut session = runtime::session_from(MODEL)?;
     let signal = resample(vec![accompaniment.to_vec()], SAMPLE_RATE, RATE)?
         .pop()
         .unwrap_or_default();
     let mut activity = listen(&mut session, &signal, job)?;
-    if let Some(period) = loop_period(&activity) {
+    let period = loop_period(&activity);
+    if let Some(period) = period {
         activity = superpose(&activity, period);
     }
-    Ok(notes(&activity, &follow(&activity)))
+    Ok((
+        notes(&activity, &follow(&activity)),
+        period.map(|p| (p as f64 * FRAME) as f32),
+    ))
 }
 
 fn listen(session: &mut Session, signal: &[f32], job: &Job) -> Result<Activity> {

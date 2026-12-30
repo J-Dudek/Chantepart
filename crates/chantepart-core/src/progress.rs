@@ -13,6 +13,7 @@ pub enum Stage {
     Transcribe,
     Instruments,
     Rhythm,
+    Lyrics,
 }
 
 /// Suivi d'un traitement long : progression et annulation.

@@ -5,7 +5,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::audio::{self, MAX_MINUTES};
+use crate::chords;
 use crate::lead;
+use crate::lyrics::Word;
 use crate::models::Models;
 use crate::progress::{Job, Stage};
 use crate::rhythm::{self, Envelopes};
@@ -28,6 +30,15 @@ pub struct Analysis {
     pub lead: Vec<RawNote>,
     pub envelopes: Envelopes,
     pub chroma: [f32; 12],
+    /// Notes entendues au fil du morceau, pour les accords (voir `chords::listen`).
+    #[serde(default)]
+    pub chromas: Vec<chords::Frame>,
+    /// Durée de la boucle instrumentale, en secondes.
+    #[serde(default)]
+    pub loop_period: Option<f32>,
+    /// Paroles reconnues.
+    #[serde(default)]
+    pub words: Vec<Word>,
 }
 
 impl Analysis {
@@ -57,7 +68,14 @@ impl Analysis {
             && env.onset.len() <= frames
             && env.bass.len() == env.onset.len()
             && env.harmony.len() == env.onset.len()
-            && self.chroma.iter().all(|c| c.is_finite());
+            && self.chroma.iter().all(|c| c.is_finite())
+            && self.chromas.len() <= frames
+            && self.words.len() < 50_000
+            && self
+                .words
+                .iter()
+                .all(|w| (0.0..=max as f32).contains(&w.start) && w.text.len() < 200)
+            && self.loop_period.is_none_or(|p| (1.0..=60.0).contains(&p));
         if sane {
             Ok(())
         } else {
@@ -143,11 +161,12 @@ pub fn analyse(path: &Path, models: &Models, solo: bool, job: &Job) -> Result<Ou
     drop(audio);
 
     let mut notes = Transcriber::load(&models.transcriber())?.transcribe(&voice, job)?;
-    let lead = if solo {
-        Vec::new()
+    let (lead, loop_period, chromas) = if solo {
+        (Vec::new(), None, Vec::new())
     } else {
         let accompaniment: Vec<f32> = mix.iter().zip(&voice).map(|(m, v)| m - v).collect();
-        lead::melody(&accompaniment, job)?
+        let (lead, period) = lead::melody(&accompaniment, job)?;
+        (lead, period, chords::listen(&accompaniment))
     };
     if notes.is_empty() && lead.is_empty() {
         return Err(Error::NoVoice);
@@ -165,6 +184,9 @@ pub fn analyse(path: &Path, models: &Models, solo: bool, job: &Job) -> Result<Ou
             lead,
             envelopes,
             chroma,
+            chromas,
+            loop_period,
+            words: Vec::new(),
         },
         mix,
         voice,

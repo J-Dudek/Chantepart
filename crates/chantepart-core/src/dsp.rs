@@ -26,6 +26,12 @@ impl Stft {
         }
     }
 
+    /// Remplace la fenêtre d'analyse.
+    pub fn set_window(&mut self, window: Vec<f32>) {
+        assert_eq!(window.len(), self.size);
+        self.window = window;
+    }
+
     pub fn bins(&self) -> usize {
         self.size / 2 + 1
     }

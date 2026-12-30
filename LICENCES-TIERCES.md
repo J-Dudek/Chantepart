@@ -8,6 +8,7 @@ Ils ne sont pas inclus dans Chantepart : l'application les télécharge chez leu
 |---|---|---|
 | [GAME 1.0.3 small](https://github.com/openvpi/GAME) | openvpi | CC BY-NC-SA 4.0 : pas d'usage commercial |
 | [Kim Vocal 2](https://github.com/TRvlvr/model_repo) | KimberleyJensen, communauté UVR | aucune licence explicite publiée |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), converti par [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (facultatif, pour les paroles) | NVIDIA | CC BY 4.0 |
 
 Pour un usage commercial ou une distribution large, il faut remplacer GAME et obtenir l'accord des
 auteurs de Kim Vocal 2.
@@ -24,7 +25,7 @@ auteurs de Kim Vocal 2.
 | Police DejaVu Serif | licence DejaVu (Bitstream Vera) |
 | Polices Sora et IBM Plex Mono (design-j6n) | SIL OFL 1.1 |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | MPL-2.0 |
-| [Tauri](https://tauri.app), [Angular](https://angular.dev), Rubato, RealFFT, svg2pdf | MIT ou Apache-2.0 |
+| [Tauri](https://tauri.app), [Angular](https://angular.dev), Rubato, RealFFT, svg2pdf, tar, bzip2, CPAL | MIT ou Apache-2.0 |
 
 Les textes des licences se trouvent dans `crates/chantepart-core/fonts` (polices) et
 `crates/chantepart-core/modeles` (Basic Pitch).

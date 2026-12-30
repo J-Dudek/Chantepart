@@ -3,9 +3,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::Analysis;
+use crate::chords::{self, Chord};
 use crate::instrument::{self, Clef, Instrument, Level};
 use crate::key::{self, Key};
-use crate::notation::{BEAT, Note, normalise};
+use crate::lyrics;
+use crate::notation::{BEAT, Meter, Note, normalise_as};
+use crate::patch::{self, Patch};
 use crate::rhythm::{self, Rhythm, RhythmOptions};
 use crate::transcription::RawNote;
 use crate::{Error, Result};
@@ -49,6 +52,9 @@ pub struct Options {
     pub spoken: Spoken,
     #[serde(default)]
     pub follow: Follow,
+    /// Demi-tons de transposition imposés, pour accorder plusieurs pupitres.
+    #[serde(default)]
+    pub shift: Option<i32>,
 }
 
 /// Partition prête à être affichée, corrigée et exportée.
@@ -60,12 +66,24 @@ pub struct Arrangement {
     pub title: String,
     pub artist: String,
     pub meter: u8,
+    /// Temps divisés en trois (6/8, 9/8, 12/8).
+    #[serde(default)]
+    pub compound: bool,
     pub tempo: f32,
     /// Tonalité écrite pour l'instrument.
     pub key: Key,
     pub key_name: String,
     /// Demi-tons entre l'enregistrement et cette partition (octaves exclues).
     pub shift: i32,
+    /// Demi-tons entre le son du morceau et la note écrite, octaves comprises.
+    #[serde(default)]
+    pub offset: i32,
+    /// Accords, en sons réels de cette partition.
+    #[serde(default)]
+    pub chords: Vec<Chord>,
+    /// Durée de la boucle du morceau, si elle tombe sur des mesures entières.
+    #[serde(default)]
+    pub loop_ticks: Option<u32>,
     /// Instant de chaque temps dans l'enregistrement, en secondes.
     pub beats: Vec<f32>,
     pub notes: Vec<Note>,
@@ -73,8 +91,28 @@ pub struct Arrangement {
     pub notices: Vec<String>,
 }
 
-/// Produit la partition pour un instrument et un niveau.
-pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
+impl Arrangement {
+    pub fn time(&self) -> Meter {
+        Meter {
+            beats: self.meter,
+            compound: self.compound,
+        }
+    }
+}
+
+/// Produit la partition pour un instrument et un niveau, corrections comprises.
+pub fn arrange(analysis: &Analysis, options: &Options, patches: &[Patch]) -> Result<Arrangement> {
+    let rhythm = rhythm::track(&analysis.envelopes, &options.rhythm);
+    arrange_on(analysis, options, patches, rhythm)
+}
+
+/// Comme [`arrange`], sur un rythme déjà connu.
+fn arrange_on(
+    analysis: &Analysis,
+    options: &Options,
+    patches: &[Patch],
+    mut rhythm: Rhythm,
+) -> Result<Arrangement> {
     let instrument = instrument::find(&options.instrument)?;
     let source = match options.follow {
         Follow::Voice => &analysis.notes,
@@ -86,7 +124,6 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
             Follow::Instruments => Error::NoLead,
         });
     }
-    let rhythm = rhythm::track(&analysis.envelopes, &options.rhythm);
     let mut voice = source.clone();
     match options.spoken {
         Spoken::Rhythm => {}
@@ -101,7 +138,20 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
     let tuning = key::tuning(&sung);
     let concert = key::detect(&sung, &analysis.chroma, tuning);
 
-    let mut notes = quantise(&voice, &rhythm, tuning, options.level);
+    let compound = options
+        .rhythm
+        .compound
+        .unwrap_or_else(|| is_compound(&voice, &rhythm));
+    if compound && options.rhythm.meter.is_none() && rhythm.meter == 4 {
+        // Le 6/8 se lit mieux que le 12/8, et ses barres tombent aux mêmes endroits.
+        rhythm.meter = 2;
+    }
+    let meter = Meter {
+        beats: rhythm.meter,
+        compound,
+    };
+
+    let mut notes = quantise(&voice, &rhythm, tuning, options.level, compound);
     let melody: Vec<Note> = notes.iter().filter(|n| !n.spoken).cloned().collect();
     let fit = choose_key(&melody, concert, instrument, options);
     let folded = transpose(&mut notes, instrument, options, &fit);
@@ -109,15 +159,43 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
         // La réduction peut laisser des notes répétées très courtes : on les réunit.
         merge_repeats(&mut notes);
     }
-    normalise(&mut notes);
+    normalise_as(&mut notes, compound);
     if instrument.breath {
-        mark_breaths(&mut notes, rhythm.tempo);
+        mark_breaths(&mut notes, rhythm.tempo, meter.beat());
     }
+    if options.follow == Follow::Voice {
+        let time = |tick| patch::seconds(&rhythm.beats, meter.beat(), tick);
+        lyrics::place(&mut notes, &analysis.words, time);
+    }
+    let offset = fit.total + i32::from(options.octave.clamp(-3, 3)) * 12;
+    let range = instrument.level(options.level).range;
+    patch::apply(
+        &mut notes,
+        patches,
+        options.follow,
+        &patch::Frame {
+            beats: &rhythm.beats,
+            beat: meter.beat(),
+            offset,
+            origin: patch::origin(&instrument.id, options.level),
+            range,
+            grid: if options.level == Level::Beginner {
+                6
+            } else {
+                3
+            },
+            spoken: spoken_line(instrument, range, fit.key),
+        },
+    );
+    normalise_as(&mut notes, compound);
     for (i, note) in notes.iter_mut().enumerate() {
         note.id = i as u32 + 1;
     }
 
     let mut notices = Vec::new();
+    if notes.is_empty() {
+        notices.push("Toutes les notes ont été effacées.".into());
+    }
     let share = analysis.spoken_share();
     if options.follow == Follow::Instruments {
         notices.push(
@@ -165,24 +243,73 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
         ));
     }
 
+    let loop_ticks = analysis
+        .loop_period
+        .and_then(|period| whole_bars(period, &rhythm, meter));
+    let turn = loop_ticks.map(|t| (t / meter.beat()) as usize);
+    let chords = chords::detect(&analysis.chromas, &rhythm, meter, fit.shift, turn);
     Ok(Arrangement {
         instrument: instrument.id.clone(),
         level: options.level,
         title: analysis.title.clone(),
         artist: analysis.artist.clone(),
         meter: rhythm.meter,
+        compound,
         tempo: rhythm.tempo,
         key: fit.key,
         key_name: fit.key.name(),
         shift: fit.shift,
+        offset,
+        chords,
+        loop_ticks,
         beats: rhythm.beats,
         notes,
         notices,
     })
 }
 
+/// La mélodie divise-t-elle ses temps en trois ?
+fn is_compound(voice: &[RawNote], rhythm: &Rhythm) -> bool {
+    if rhythm.beats.len() < 2 {
+        return false;
+    }
+    let inner: Vec<f64> = voice
+        .iter()
+        .map(|n| position(&rhythm.beats, n.onset).rem_euclid(1.0))
+        .filter(|x| (0.12..0.88).contains(x))
+        .collect();
+    let cost = |parts: f64| -> f64 {
+        let sum: f64 = inner
+            .iter()
+            .map(|x| (x - (x * parts).round() / parts).abs())
+            .sum();
+        // Rapporté à l'erreur d'un placement au hasard sur cette grille.
+        sum / inner.len().max(1) as f64 * parts * 4.0
+    };
+    inner.len() * 5 > voice.len()
+        && inner.len() >= 8
+        && cost(3.0) < 0.55
+        && cost(3.0) < cost(4.0) * 0.6
+}
+
+/// Boucle en nombre entier de mesures, si le tempo s'y prête.
+fn whole_bars(period: f32, rhythm: &Rhythm, meter: Meter) -> Option<u32> {
+    let last = rhythm.beats.len().checked_sub(1).filter(|l| *l > 0)?;
+    let beat = (rhythm.beats[last] - rhythm.beats[0]) / last as f32;
+    let beats = period / beat;
+    if (beats - beats.round()).abs() > 0.2 || beats < 1.0 {
+        return None;
+    }
+    let beats = beats.round() as u32;
+    let bar = u32::from(meter.beats);
+    (1..=bar)
+        .map(|k| beats * k)
+        .find(|b| b.is_multiple_of(bar) && b / bar <= 32)
+        .map(|b| b * meter.beat())
+}
+
 /// Position en temps (décimale) d'un instant de l'enregistrement.
-fn position(beats: &[f32], time: f64) -> f64 {
+pub(crate) fn position(beats: &[f32], time: f64) -> f64 {
     let next = beats
         .partition_point(|b| f64::from(*b) <= time)
         .clamp(1, beats.len() - 1);
@@ -199,7 +326,13 @@ struct Placed {
     spoken: bool,
 }
 
-fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<Note> {
+fn quantise(
+    raw: &[RawNote],
+    rhythm: &Rhythm,
+    tuning: f32,
+    level: Level,
+    compound: bool,
+) -> Vec<Note> {
     if rhythm.beats.len() < 2 {
         return Vec::new();
     }
@@ -214,13 +347,13 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
             joined: raw.get(i + 1).is_some_and(|m| m.onset - n.offset < 0.03),
         })
         .collect();
-    let lag = usual_lag(&placed);
+    let lag = usual_lag(&placed, if compound { 6.0 } else { 4.0 });
     for p in &mut placed {
         p.start = (p.start - lag).max(0.0);
         p.end = (p.end - lag).max(p.start);
     }
 
-    let beat = f64::from(BEAT);
+    let beat = f64::from(if compound { BEAT * 3 / 2 } else { BEAT });
     // Durée (en temps) sous laquelle une note est considérée comme un ornement.
     let ornament = match level {
         Level::Beginner => 0.3,
@@ -230,7 +363,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
     absorb_ornaments(&mut placed, ornament);
 
     let triplets = match level {
-        Level::Expert => triplet_beats(&placed),
+        Level::Expert if !compound => triplet_beats(&placed),
         _ => Default::default(),
     };
     let snap = |x: f64| -> u32 {
@@ -255,6 +388,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
             slur: false,
             breath: false,
             spoken: p.spoken,
+            lyric: String::new(),
         };
         if let Some((last, joined)) = notes.last_mut() {
             if last.start >= note.start {
@@ -273,12 +407,13 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
         notes.push((note, p.joined));
     }
 
-    if level == Level::Beginner {
+    if level == Level::Beginner && !compound {
         straighten_syncopation(&mut notes);
     }
     // Les micro-silences entre deux notes sont des articulations, pas des soupirs.
     let gap = match level {
-        Level::Beginner => 12,
+        Level::Beginner if !compound => 12,
+        Level::Beginner => 6,
         Level::Intermediate => 6,
         Level::Expert => 3,
     };
@@ -293,7 +428,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
             // Un passage rapide sur une même syllabe se joue lié.
             note.slur = level != Level::Beginner && joined && note.duration <= 3 && !note.spoken;
         }
-        if level == Level::Beginner {
+        if level == Level::Beginner && !compound {
             simplify_end(note, next);
         } else if note.duration > 6 && note.end() % 6 == 3 && next.is_none_or(|n| n > note.end()) {
             // La fin d'une tenue avant un silence n'a pas besoin d'être à la double croche.
@@ -314,14 +449,14 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
 }
 
 /// Retard (ou avance) habituel du chanteur sur la pulsation, en temps.
-fn usual_lag(placed: &[Placed]) -> f64 {
+fn usual_lag(placed: &[Placed], parts: f64) -> f64 {
     (-12..=12)
         .map(|k| f64::from(k) * 0.01)
         .map(|lag| {
             let cost: f64 = placed
                 .iter()
                 .map(|p| {
-                    let x = (p.start - lag) * 4.0;
+                    let x = (p.start - lag) * parts;
                     (x - x.round()).powi(2)
                 })
                 .sum::<f64>()
@@ -434,6 +569,38 @@ fn merge_repeats(notes: &mut Vec<Note>) {
     }
 }
 
+/// Transposition commune la plus confortable pour jouer ensemble.
+pub fn common_shift(analysis: &Analysis, parts: &[Options]) -> Result<i32> {
+    let Some(first) = parts.first() else {
+        return Ok(0);
+    };
+    let rhythm = rhythm::track(&analysis.envelopes, &first.rhythm);
+    let mut best = (f64::MAX, 0);
+    for shift in -6..=6i32 {
+        let mut cost = if shift == 0 {
+            0.0
+        } else {
+            2.0 + f64::from(shift.abs()) * 0.3
+        };
+        for part in parts {
+            let options = Options {
+                shift: Some(shift),
+                ..part.clone()
+            };
+            let score = arrange_on(analysis, &options, &[], rhythm.clone())?;
+            let limit = instrument::find(&part.instrument)?
+                .level(part.level)
+                .max_accidentals;
+            let fifths = score.key.fifths.abs();
+            cost += f64::from(fifths) * 0.15 + f64::from((fifths - limit).max(0)) * 3.0;
+        }
+        if cost < best.0 {
+            best = (cost, shift);
+        }
+    }
+    Ok(best.1)
+}
+
 struct Fit {
     key: Key,
     shift: i32,
@@ -445,14 +612,15 @@ struct Fit {
 fn choose_key(notes: &[Note], concert: Key, instrument: &Instrument, options: &Options) -> Fit {
     let level = instrument.level(options.level);
     let fits = |shift: i32| concert.transpose(shift + instrument.transposition);
-    let mut shifts: Vec<i32> =
-        if options.keep_key || options.level == Level::Expert || notes.is_empty() {
-            vec![0]
-        } else {
-            (-6..=6)
-                .filter(|s| fits(*s).fifths.abs() <= level.max_accidentals)
-                .collect()
-        };
+    let mut shifts: Vec<i32> = if let Some(shift) = options.shift {
+        vec![shift.clamp(-6, 6)]
+    } else if options.keep_key || options.level == Level::Expert || notes.is_empty() {
+        vec![0]
+    } else {
+        (-6..=6)
+            .filter(|s| fits(*s).fifths.abs() <= level.max_accidentals)
+            .collect()
+    };
     if shifts.is_empty() {
         shifts.push(0);
     }
@@ -546,9 +714,9 @@ fn transpose(notes: &mut [Note], instrument: &Instrument, options: &Options, fit
 }
 
 /// Place une respiration dans les longues phrases sans silence.
-fn mark_breaths(notes: &mut [Note], tempo: f32) {
+fn mark_breaths(notes: &mut [Note], tempo: f32, beat: u32) {
     // Environ sept secondes de souffle.
-    let limit = (7.0 * tempo / 60.0 * BEAT as f32) as u32;
+    let limit = (7.0 * tempo / 60.0 * beat as f32) as u32;
     let mut phrase = 0;
     for i in 0..notes.len() {
         let next = notes.get(i + 1).map(|n| n.start);
@@ -607,10 +775,13 @@ pub(crate) mod tests {
             },
             chroma: [0.0; 12],
             lead: Vec::new(),
+            chromas: Vec::new(),
+            loop_period: None,
+            words: Vec::new(),
         }
     }
 
-    fn options(instrument: &str, level: Level) -> Options {
+    pub(crate) fn options(instrument: &str, level: Level) -> Options {
         Options {
             instrument: instrument.into(),
             level,
@@ -620,9 +791,11 @@ pub(crate) mod tests {
                 tempo: Some(120.0),
                 meter: Some(4),
                 downbeat_shift: 0,
+                compound: None,
             },
             spoken: Spoken::Rhythm,
             follow: Follow::Voice,
+            shift: None,
         }
     }
 
@@ -648,7 +821,7 @@ pub(crate) mod tests {
         for level in Level::ALL {
             let mut opts = options("clarinette-sib", level);
             opts.keep_key = true;
-            let a = arrange(&analysis(&clair()), &opts).unwrap();
+            let a = arrange(&analysis(&clair()), &opts, &[]).unwrap();
             let durations: Vec<u32> = a.notes.iter().map(|n| n.duration).collect();
             assert_eq!(
                 durations,
@@ -674,7 +847,7 @@ pub(crate) mod tests {
             .collect();
         for instrument in instrument::all() {
             for level in Level::ALL {
-                let a = arrange(&analysis(&wild), &options(&instrument.id, level)).unwrap();
+                let a = arrange(&analysis(&wild), &options(&instrument.id, level), &[]).unwrap();
                 let [low, high] = instrument.level(level).range;
                 assert!(
                     a.notes.iter().all(|n| (low..=high).contains(&n.pitch)),
@@ -695,11 +868,16 @@ pub(crate) mod tests {
                 .collect();
             for instrument in instrument::all() {
                 for level in [Level::Beginner, Level::Intermediate] {
-                    let a = arrange(&analysis(&song), &options(&instrument.id, level)).unwrap();
+                    let a =
+                        arrange(&analysis(&song), &options(&instrument.id, level), &[]).unwrap();
                     assert!(a.key.fifths.abs() <= instrument.level(level).max_accidentals);
                 }
-                let expert =
-                    arrange(&analysis(&song), &options(&instrument.id, Level::Expert)).unwrap();
+                let expert = arrange(
+                    &analysis(&song),
+                    &options(&instrument.id, Level::Expert),
+                    &[],
+                )
+                .unwrap();
                 assert_eq!(expert.shift, 0);
             }
         }
@@ -712,9 +890,9 @@ pub(crate) mod tests {
             .map(|(s, d, p)| (s, d, p + 1.0))
             .collect();
         let mut opts = options("saxophone-alto", Level::Beginner);
-        assert_ne!(arrange(&analysis(&song), &opts).unwrap().shift, 0);
+        assert_ne!(arrange(&analysis(&song), &opts, &[]).unwrap().shift, 0);
         opts.keep_key = true;
-        let kept = arrange(&analysis(&song), &opts).unwrap();
+        let kept = arrange(&analysis(&song), &opts, &[]).unwrap();
         assert_eq!(kept.shift, 0);
         assert!(!kept.notices.is_empty());
     }
@@ -732,7 +910,7 @@ pub(crate) mod tests {
             (4.75, 0.25, 62.),
             (5., 1.5, 60.),
         ];
-        let a = arrange(&analysis(&busy), &options("flute", Level::Beginner)).unwrap();
+        let a = arrange(&analysis(&busy), &options("flute", Level::Beginner), &[]).unwrap();
         for (i, n) in a.notes.iter().enumerate() {
             assert!(n.start % 6 == 0 && n.duration % 6 == 0, "{n:?}");
             if n.start % 12 != 0 {
@@ -740,7 +918,7 @@ pub(crate) mod tests {
                 assert_eq!(n.duration, 6, "contretemps tenu {n:?}");
             }
         }
-        let b = arrange(&analysis(&busy), &options("flute", Level::Expert)).unwrap();
+        let b = arrange(&analysis(&busy), &options("flute", Level::Expert), &[]).unwrap();
         assert_eq!(b.notes.len(), busy.len());
     }
 
@@ -756,7 +934,7 @@ pub(crate) mod tests {
             (2.5, 0.5, 62.),
             (3., 1., 60.),
         ];
-        let a = arrange(&analysis(&song), &options("flute", Level::Expert)).unwrap();
+        let a = arrange(&analysis(&song), &options("flute", Level::Expert), &[]).unwrap();
         let starts: Vec<u32> = a.notes.iter().map(|n| n.start - a.notes[0].start).collect();
         assert_eq!(starts, [0, 4, 8, 12, 24, 30, 36]);
     }
@@ -767,8 +945,18 @@ pub(crate) mod tests {
             .into_iter()
             .map(|(s, d, p)| (s + 0.08, d - 0.1, p - 0.35))
             .collect();
-        let a = arrange(&analysis(&song), &options("flute", Level::Intermediate)).unwrap();
-        let clean = arrange(&analysis(&clair()), &options("flute", Level::Intermediate)).unwrap();
+        let a = arrange(
+            &analysis(&song),
+            &options("flute", Level::Intermediate),
+            &[],
+        )
+        .unwrap();
+        let clean = arrange(
+            &analysis(&clair()),
+            &options("flute", Level::Intermediate),
+            &[],
+        )
+        .unwrap();
         assert_eq!(a.notes, clean.notes);
     }
 
@@ -778,7 +966,7 @@ pub(crate) mod tests {
             .map(|i| (f64::from(i), 1.0, 60.0 + (i % 5) as f32))
             .collect();
         let breaths = |id: &str| {
-            let a = arrange(&analysis(&song), &options(id, Level::Intermediate)).unwrap();
+            let a = arrange(&analysis(&song), &options(id, Level::Intermediate), &[]).unwrap();
             a.notes.iter().filter(|n| n.breath).count()
         };
         assert!(breaths("clarinette-sib") >= 3);
@@ -788,10 +976,10 @@ pub(crate) mod tests {
     #[test]
     fn sans_chant_ni_instrument() {
         assert!(matches!(
-            arrange(&analysis(&[]), &options("flute", Level::Expert)),
+            arrange(&analysis(&[]), &options("flute", Level::Expert), &[]),
             Err(Error::NoVoice)
         ));
-        assert!(arrange(&analysis(&clair()), &options("ocarina", Level::Expert)).is_err());
+        assert!(arrange(&analysis(&clair()), &options("ocarina", Level::Expert), &[]).is_err());
     }
 
     /// Un couplet rappé, puis le refrain chanté.
@@ -810,8 +998,9 @@ pub(crate) mod tests {
     fn la_parole_garde_son_rythme_sur_une_seule_note() {
         for instrument in instrument::all() {
             for level in Level::ALL {
-                let a = arrange(&rap(), &options(&instrument.id, level)).unwrap();
-                let clean = arrange(&analysis(&clair()), &options(&instrument.id, level)).unwrap();
+                let a = arrange(&rap(), &options(&instrument.id, level), &[]).unwrap();
+                let clean =
+                    arrange(&analysis(&clair()), &options(&instrument.id, level), &[]).unwrap();
                 let spoken: Vec<&Note> = a.notes.iter().filter(|n| n.spoken).collect();
                 assert_eq!(spoken.len(), 32);
                 assert!(spoken.iter().all(|n| n.pitch == spoken[0].pitch && !n.slur));
@@ -836,21 +1025,24 @@ pub(crate) mod tests {
     fn la_parole_peut_etre_ignoree_ou_suivie() {
         let mut opts = options("flute", Level::Expert);
         opts.spoken = Spoken::Rest;
-        assert_eq!(arrange(&rap(), &opts).unwrap().notes.len(), clair().len());
+        assert_eq!(
+            arrange(&rap(), &opts, &[]).unwrap().notes.len(),
+            clair().len()
+        );
         opts.spoken = Spoken::Pitch;
-        let a = arrange(&rap(), &opts).unwrap();
+        let a = arrange(&rap(), &opts, &[]).unwrap();
         assert!(a.notes.iter().all(|n| !n.spoken));
         let mut only = rap();
         only.notes.truncate(32);
         opts.spoken = Spoken::Rest;
-        assert!(matches!(arrange(&only, &opts), Err(Error::OnlySpoken)));
+        assert!(matches!(arrange(&only, &opts, &[]), Err(Error::OnlySpoken)));
         opts.spoken = Spoken::Rhythm;
         // Sans mélodie, transposer n'aurait aucun intérêt.
         for level in Level::ALL {
             opts.level = level;
             for instrument in instrument::all() {
                 opts.instrument = instrument.id.clone();
-                let a = arrange(&only, &opts).unwrap();
+                let a = arrange(&only, &opts, &[]).unwrap();
                 assert_eq!((a.notes.len(), a.shift, a.notices.len()), (32, 0, 1));
             }
         }
@@ -862,11 +1054,102 @@ pub(crate) mod tests {
         song.lead = analysis(&clair()).notes;
         let mut opts = options("flute", Level::Intermediate);
         opts.follow = Follow::Instruments;
-        let a = arrange(&song, &opts).unwrap();
-        let clean = arrange(&analysis(&clair()), &options("flute", Level::Intermediate)).unwrap();
+        let a = arrange(&song, &opts, &[]).unwrap();
+        let clean = arrange(
+            &analysis(&clair()),
+            &options("flute", Level::Intermediate),
+            &[],
+        )
+        .unwrap();
         assert_eq!((a.notes, a.key), (clean.notes, clean.key));
         assert_eq!(a.notices.len(), 1);
         song.lead.clear();
-        assert!(matches!(arrange(&song, &opts), Err(Error::NoLead)));
+        assert!(matches!(arrange(&song, &opts, &[]), Err(Error::NoLead)));
+    }
+
+    #[test]
+    fn reconnait_une_mesure_a_six_huit() {
+        let t = 1.0 / 3.0;
+        let tune: Vec<(f64, f64, f32)> = (0..12)
+            .flat_map(|b| {
+                let b = f64::from(b);
+                [
+                    (b, 2.0 * t, 60.0),
+                    (b + 2.0 * t, t, 64.0),
+                    (b + 1.0, t, 65.0),
+                    (b + 1.0 + t, t, 64.0),
+                    (b + 1.0 + 2.0 * t, t, 62.0),
+                ]
+            })
+            .filter(|n| (n.0 * 3.0).round() as i32 % 6 < 6)
+            .collect();
+        // Deux temps par motif : on espace les motifs.
+        let tune: Vec<_> = tune
+            .chunks(5)
+            .enumerate()
+            .flat_map(|(i, c)| {
+                c.iter()
+                    .map(move |n| (n.0 + i as f64, n.1, n.2))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut opts = options("flute", Level::Expert);
+        opts.rhythm.meter = None;
+        for level in Level::ALL {
+            opts.level = level;
+            let a = arrange(&analysis(&tune), &opts, &[]).unwrap();
+            assert!(a.compound, "{level:?}");
+            assert_eq!(a.time().signature(), (6, 8));
+            let ticks: Vec<u32> = a.notes[..5].iter().map(|n| n.duration).collect();
+            assert_eq!(ticks, [12, 6, 6, 6, 6], "{level:?}");
+        }
+        opts.rhythm.compound = Some(false);
+        assert!(!arrange(&analysis(&tune), &opts, &[]).unwrap().compound);
+        // Une mélodie binaire ne doit jamais basculer.
+        opts.rhythm.compound = None;
+        assert!(!arrange(&analysis(&clair()), &opts, &[]).unwrap().compound);
+    }
+
+    #[test]
+    fn boucle_en_mesures_entieres() {
+        let mut song = analysis(&clair());
+        song.loop_period = Some(4.01); // deux mesures à 120
+        let mut opts = options("flute", Level::Expert);
+        assert_eq!(arrange(&song, &opts, &[]).unwrap().loop_ticks, Some(96));
+        opts.rhythm.meter = Some(3);
+        assert_eq!(arrange(&song, &opts, &[]).unwrap().loop_ticks, Some(288));
+        song.loop_period = Some(4.2);
+        assert_eq!(arrange(&song, &opts, &[]).unwrap().loop_ticks, None);
+    }
+
+    #[test]
+    fn ensemble_dans_un_ton_commun() {
+        let song: Vec<_> = clair()
+            .into_iter()
+            .map(|(s, d, p)| (s, d, p + 1.0))
+            .collect();
+        let song = analysis(&song);
+        let parts: Vec<Options> = ["clarinette-sib", "saxophone-alto", "trombone"]
+            .map(|i| options(i, Level::Beginner))
+            .into();
+        let shift = common_shift(&song, &parts).unwrap();
+        for part in &parts {
+            let a = arrange(
+                &song,
+                &Options {
+                    shift: Some(shift),
+                    ..part.clone()
+                },
+                &[],
+            )
+            .unwrap();
+            assert_eq!(a.shift, shift);
+            assert!(
+                a.key.fifths.abs() <= 3,
+                "{} : {}",
+                part.instrument,
+                a.key_name
+            );
+        }
     }
 }

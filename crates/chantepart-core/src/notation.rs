@@ -5,8 +5,44 @@ use serde::{Deserialize, Serialize};
 /// Durées exprimées en douzièmes de temps : doubles croches (3) et triolets (4).
 pub const BEAT: u32 = 12;
 
+/// Mesure : nombre de temps, divisés en deux (2/4, 3/4, 4/4) ou en trois (6/8, 9/8, 12/8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Meter {
+    pub beats: u8,
+    pub compound: bool,
+}
+
+impl Meter {
+    /// Durée d'un temps : une noire, ou une noire pointée.
+    pub fn beat(self) -> u32 {
+        if self.compound { BEAT * 3 / 2 } else { BEAT }
+    }
+
+    pub fn bar(self) -> u32 {
+        u32::from(self.beats) * self.beat()
+    }
+
+    /// Chiffrage écrit sur la portée.
+    pub fn signature(self) -> (u8, u8) {
+        if self.compound {
+            (self.beats * 3, 8)
+        } else {
+            (self.beats, 4)
+        }
+    }
+}
+
+impl From<u8> for Meter {
+    fn from(beats: u8) -> Self {
+        Self {
+            beats,
+            compound: false,
+        }
+    }
+}
+
 /// Note de la partition, telle que l'utilisateur la modifie.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Note {
     pub id: u32,
@@ -23,6 +59,9 @@ pub struct Note {
     /// Voix parlée : seul le rythme compte (tête de note en croix).
     #[serde(default)]
     pub spoken: bool,
+    /// Syllabe chantée. Un tiret final annonce la suite du mot.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lyric: String,
 }
 
 impl Note {
@@ -55,6 +94,7 @@ impl Figure {
             };
         }
         match self.ticks {
+            72 => ("whole", true),
             48 => ("whole", false),
             36 => ("half", true),
             24 => ("half", false),
@@ -78,6 +118,11 @@ impl Figure {
 /// Remet une liste de notes en état d'être gravée : ordre, chevauchements,
 /// positions impossibles à écrire.
 pub fn normalise(notes: &mut Vec<Note>) {
+    normalise_as(notes, false);
+}
+
+/// Comme [`normalise`] ; en mesure ternaire, tout tombe sur la grille des doubles croches.
+pub fn normalise_as(notes: &mut Vec<Note>, compound: bool) {
     notes.retain(|n| n.duration > 0 && (0..=127).contains(&n.pitch));
     notes.sort_by_key(|n| (n.start, n.id));
     notes.dedup_by_key(|n| n.start);
@@ -96,6 +141,9 @@ pub fn normalise(notes: &mut Vec<Note>) {
         }
     }
     let snap = |tick: u32| {
+        if compound {
+            return (tick + 1) / 3 * 3;
+        }
         let (beat, rest) = (tick / BEAT, tick % BEAT);
         if rest == 0 || (rest % 4 == 0 && !binary.contains(&beat)) {
             tick
@@ -117,8 +165,9 @@ pub fn normalise(notes: &mut Vec<Note>) {
 }
 
 /// Répartit les notes en mesures de `meter` temps.
-pub fn measures(notes: &[Note], meter: u8) -> Vec<Vec<Figure>> {
-    let bar = u32::from(meter) * BEAT;
+pub fn measures(notes: &[Note], meter: impl Into<Meter>) -> Vec<Vec<Figure>> {
+    let meter = meter.into();
+    let bar = meter.bar();
     let count = notes.last().map_or(1, |n| n.end().div_ceil(bar).max(1));
     let mut out = vec![Vec::new(); count as usize];
     let mut triplets = std::collections::HashSet::new();
@@ -136,7 +185,11 @@ pub fn measures(notes: &[Note], meter: u8) -> Vec<Vec<Figure>> {
             let stop = end.min(origin + bar);
             let is_triplet = triplets.contains(&(at / BEAT));
             let room = (stop - at).min(until_mode_change(&triplets, at, stop));
-            let ticks = longest(at - origin, room, bar, is_triplet, note.is_none());
+            let ticks = if meter.compound {
+                longest_compound(at - origin, stop - at, bar, note.is_none())
+            } else {
+                longest(at - origin, room, bar, is_triplet, note.is_none())
+            };
             out[measure as usize].push(Figure {
                 at: at - origin,
                 ticks,
@@ -204,12 +257,36 @@ fn longest(at: u32, room: u32, bar: u32, triplet: bool, rest: bool) -> u32 {
         .unwrap_or(3)
 }
 
+/// Équivalent de [`longest`] quand le temps est une noire pointée.
+fn longest_compound(at: u32, room: u32, bar: u32, rest: bool) -> u32 {
+    const DOTTED: u32 = 18;
+    let inside = at % DOTTED;
+    let choices: &[u32] = match inside {
+        0 if at == 0 && bar == 72 => &[72, 36, 18, 12, 9, 6, 3],
+        0 if at.is_multiple_of(2 * DOTTED) => &[36, 18, 12, 9, 6, 3],
+        0 => &[18, 12, 9, 6, 3],
+        i if i % 6 == 0 => &[12, 9, 6, 3],
+        _ => &[3],
+    };
+    let left = if inside == 0 {
+        bar - at
+    } else {
+        DOTTED - inside
+    };
+    choices
+        .iter()
+        .copied()
+        .find(|t| *t <= room.min(left) && !(rest && (*t == 9 || (*t == 12 && inside != 0))))
+        .unwrap_or(3)
+}
+
 /// Groupes de figures reliées par une même ligature (indices dans la mesure).
-pub fn beam_groups(figures: &[Figure], meter: u8) -> Vec<Vec<usize>> {
+pub fn beam_groups(figures: &[Figure], meter: impl Into<Meter>) -> Vec<Vec<usize>> {
+    let meter = meter.into();
     let half = 2 * BEAT;
     // En 4/4, quatre croches d'une même demi-mesure se lisent mieux ensemble.
     let wide = |start: u32| {
-        meter == 4
+        meter == Meter::from(4)
             && figures
                 .iter()
                 .filter(|f| f.at / half == start / half)
@@ -225,7 +302,7 @@ pub fn beam_groups(figures: &[Figure], meter: u8) -> Vec<Vec<usize>> {
         let slot = if wide(figure.at) {
             figure.at / half * 2
         } else {
-            figure.at / BEAT
+            figure.at / meter.beat()
         };
         match groups.last_mut() {
             Some((s, members)) if open && *s == slot => members.push(i),
@@ -252,7 +329,7 @@ mod tests {
             pitch: 72,
             slur: false,
             breath: false,
-            spoken: false,
+            ..Note::default()
         }
     }
 
@@ -356,5 +433,47 @@ mod tests {
         let m = measures(&eighths, 4);
         assert_eq!(beam_groups(&m[0], 4), [[0, 1, 2, 3], [4, 5, 6, 7]]);
         assert_eq!(beam_groups(&measures(&eighths[..6], 3)[0], 3).len(), 3);
+    }
+
+    #[test]
+    fn mesures_ternaires_pleines_et_lisibles() {
+        for beats in 2..=4u8 {
+            let meter = Meter {
+                beats,
+                compound: true,
+            };
+            for start in (0..72).step_by(3) {
+                for length in (3..=90).step_by(3) {
+                    let mut notes = vec![note(1, start, length)];
+                    normalise_as(&mut notes, true);
+                    for m in measures(&notes, meter) {
+                        assert_eq!(m.iter().map(|f| f.ticks).sum::<u32>(), meter.bar());
+                        assert!(m.iter().all(|f| !f.triplet));
+                        let allowed = [3, 6, 9, 12, 18, 36, 72];
+                        assert!(m.iter().all(|f| allowed.contains(&f.ticks)), "{m:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn six_huit_usuel() {
+        let meter = Meter {
+            beats: 2,
+            compound: true,
+        };
+        let notes = [
+            note(1, 0, 12),
+            note(2, 12, 6),
+            note(3, 18, 6),
+            note(4, 24, 6),
+            note(5, 30, 6),
+        ];
+        let m = measures(&notes, meter);
+        let ticks: Vec<u32> = m[0].iter().map(|f| f.ticks).collect();
+        assert_eq!(ticks, [12, 6, 6, 6, 6]);
+        assert_eq!(beam_groups(&m[0], meter), [[2, 3, 4]]);
+        assert_eq!(meter.signature(), (6, 8));
     }
 }

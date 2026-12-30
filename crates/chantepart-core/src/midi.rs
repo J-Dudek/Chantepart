@@ -5,7 +5,7 @@ use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, T
 
 use crate::arrange::Arrangement;
 use crate::instrument;
-use crate::notation::{BEAT, normalise};
+use crate::notation::{BEAT, normalise_as};
 use crate::{Error, Result};
 
 const TICKS: u32 = 480;
@@ -13,12 +13,20 @@ const TICKS: u32 = 480;
 pub fn export(score: &Arrangement) -> Result<Vec<u8>> {
     let instrument = instrument::find(&score.instrument)?;
     let mut notes = score.notes.clone();
-    normalise(&mut notes);
+    let meter = score.time();
+    normalise_as(&mut notes, meter.compound);
 
-    let tempo = (60_000_000.0 / score.tempo.clamp(20.0, 400.0)) as u32;
+    let tempo =
+        (60_000_000.0 / score.tempo.clamp(20.0, 400.0) * BEAT as f32 / meter.beat() as f32) as u32;
+    let (beats, unit) = meter.signature();
     let mut track = vec![
         meta(MetaMessage::Tempo(u24::new(tempo))),
-        meta(MetaMessage::TimeSignature(score.meter, 2, 24, 8)),
+        meta(MetaMessage::TimeSignature(
+            beats,
+            unit.ilog2() as u8,
+            if meter.compound { 36 } else { 24 },
+            8,
+        )),
         event(
             0,
             MidiMessage::ProgramChange {
@@ -119,8 +127,9 @@ mod tests {
                 },
                 spoken: Default::default(),
                 follow: Default::default(),
+                shift: None,
             };
-            let score = arrange(&analysis(&clair()), &options).unwrap();
+            let score = arrange(&analysis(&clair()), &options, &[]).unwrap();
             let bytes = export(&score).unwrap();
             let smf = Smf::parse(&bytes).unwrap();
             let classes: Vec<u8> = smf.tracks[0]

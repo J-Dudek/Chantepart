@@ -6,7 +6,9 @@ use std::sync::atomic::AtomicBool;
 
 use chantepart_core::arrange::{Follow, Options, Spoken, arrange};
 use chantepart_core::instrument::{self, Level};
+use chantepart_core::lyrics::Listener;
 use chantepart_core::models::Models;
+use chantepart_core::musicxml::{Chords, View};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, write_atomic};
 use chantepart_core::rhythm::RhythmOptions;
@@ -67,9 +69,18 @@ enum Command {
         /// Impose le tempo.
         #[arg(long)]
         tempo: Option<f32>,
-        /// Impose le nombre de temps par mesure.
-        #[arg(long, value_parser = clap::value_parser!(u8).range(2..=4))]
-        meter: Option<u8>,
+        /// Impose la mesure.
+        #[arg(long, value_parser = ["2/4", "3/4", "4/4", "6/8", "9/8", "12/8"])]
+        meter: Option<String>,
+        /// Écrit les accords au-dessus de la portée.
+        #[arg(long, default_value = "aucun")]
+        accords: ChordsArg,
+        /// Écrit une seule fois les passages répétés, entre barres de reprise.
+        #[arg(long)]
+        reprises: bool,
+        /// Reconnaît les paroles (télécharge un modèle de 490 Mo la première fois).
+        #[arg(long)]
+        paroles: bool,
     },
 }
 
@@ -78,6 +89,15 @@ enum LevelArg {
     Debutant,
     Intermediaire,
     Expert,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ChordsArg {
+    Aucun,
+    /// Dans le ton de l'instrument.
+    Instrument,
+    /// En sons réels, pour un piano ou une guitare.
+    Reels,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -115,6 +135,7 @@ fn run(cli: Cli) -> Result<()> {
             Stage::Transcribe => "Transcription",
             Stage::Instruments => "Écoute des instruments",
             Stage::Rhythm => "Rythme",
+            Stage::Lyrics => "Paroles",
         };
         eprint!("\r{name:<22}{:>4.0} %", ratio * 100.0);
         if ratio >= 1.0 {
@@ -144,7 +165,24 @@ fn run(cli: Cli) -> Result<()> {
             instruments,
             tempo,
             meter,
+            accords,
+            reprises,
+            paroles,
         } => {
+            let (meter, compound) = match meter.as_deref().and_then(|m| m.split_once('/')) {
+                Some((beats, "8")) => (beats.parse::<u8>().ok().map(|b| b / 3), Some(true)),
+                Some((beats, _)) => (beats.parse().ok(), Some(false)),
+                None => (None, None),
+            };
+            let view = View {
+                chords: match accords {
+                    ChordsArg::Aucun => Chords::None,
+                    ChordsArg::Instrument => Chords::Instrument,
+                    ChordsArg::Reels => Chords::Concert,
+                },
+                repeats: reprises,
+                lyrics: true,
+            };
             instrument::find(&instrument)?;
             std::fs::create_dir_all(&output).map_err(|e| Error::file(&output, e))?;
             let stem = input
@@ -153,7 +191,7 @@ fn run(cli: Cli) -> Result<()> {
                 .to_string_lossy()
                 .into_owned();
             let project = if input.extension().is_some_and(|e| e == "chantepart") {
-                Project::load(&input)?
+                Project::load(&input)?.0
             } else {
                 if let Some(model) = models.missing().first() {
                     return Err(Error::ModelMissing(format!(
@@ -162,13 +200,23 @@ fn run(cli: Cli) -> Result<()> {
                     )));
                 }
                 init_runtime(&cli.onnxruntime)?;
-                let outcome = analysis::analyse(&input, &models, solo, &job)?;
+                let mut outcome = analysis::analyse(&input, &models, solo, &job)?;
+                if paroles {
+                    if !models.has_lyrics() {
+                        models.install_lyrics(&job)?;
+                    }
+                    outcome.analysis.words = Listener::load(&models.lyrics())?.words(
+                        &outcome.voice,
+                        audio::SAMPLE_RATE,
+                        &job,
+                    )?;
+                }
                 if voice {
                     let wav = audio::wav(audio::SAMPLE_RATE, 1, &outcome.voice);
                     write_atomic(&output.join(format!("{stem}-voix.wav")), &wav)?;
                 }
                 let project = Project::new(outcome.analysis);
-                project.save(&output.join(format!("{stem}.chantepart")))?;
+                project.save(&output.join(format!("{stem}.chantepart")), None)?;
                 project
             };
             let levels = match level {
@@ -189,6 +237,7 @@ fn run(cli: Cli) -> Result<()> {
                             tempo,
                             meter,
                             downbeat_shift: 0,
+                            compound,
                         },
                         spoken: match parle {
                             SpokenArg::Rythme => Spoken::Rhythm,
@@ -200,14 +249,22 @@ fn run(cli: Cli) -> Result<()> {
                         } else {
                             Follow::Voice
                         },
+                        shift: None,
                     },
+                    &project.patches,
                 )?;
                 println!(
-                    "{} : {}, {}/4, {} à la noire, {} notes",
+                    "{} : {}, {}/{}, {} à la {}, {} notes",
                     level.name(),
                     score.key_name,
-                    score.meter,
+                    score.time().signature().0,
+                    score.time().signature().1,
                     score.tempo,
+                    if score.compound {
+                        "noire pointée"
+                    } else {
+                        "noire"
+                    },
                     score.notes.len()
                 );
                 for notice in &score.notices {
@@ -217,7 +274,7 @@ fn run(cli: Cli) -> Result<()> {
                 let base = output.join(format!("{stem}-{instrument}-{suffix}"));
                 write_atomic(
                     &base.with_extension("musicxml"),
-                    musicxml::export(&score)?.as_bytes(),
+                    musicxml::export(&score, &view)?.xml.as_bytes(),
                 )?;
                 write_atomic(&base.with_extension("mid"), &midi::export(&score)?)?;
             }

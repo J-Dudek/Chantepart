@@ -9,10 +9,11 @@ use std::sync::atomic::AtomicBool;
 use chantepart_core::analysis::{Analysis, analyse};
 use chantepart_core::arrange::{Options, arrange};
 use chantepart_core::audio::wav;
+use chantepart_core::chords::detect;
 use chantepart_core::instrument::Level;
 use chantepart_core::models::Models;
 use chantepart_core::progress::Job;
-use chantepart_core::rhythm::RhythmOptions;
+use chantepart_core::rhythm::{RhythmOptions, track};
 use chantepart_core::{Error, init_runtime};
 
 const RATE: f32 = 44_100.0;
@@ -178,7 +179,9 @@ fn exact(analysis: &Analysis, rhythm: RhythmOptions) -> usize {
             rhythm,
             spoken: Default::default(),
             follow: Default::default(),
+            shift: None,
         },
+        &[],
     )
     .unwrap();
     (0..16)
@@ -214,6 +217,14 @@ fn chanson_accompagnee() {
     // Tempo, mesure et premier temps sont trouvés sans aide.
     let found = exact(&analysis, RhythmOptions::default());
     assert!(found >= 11, "{found} notes exactes sur {}", MELODY.len());
+
+    // Do, fa, do, sol : une mesure chacun.
+    let rhythm = track(&analysis.envelopes, &RhythmOptions::default());
+    let chords = detect(&analysis.chromas, &rhythm, 4.into(), 0, None);
+    let good = chords
+        .iter()
+        .filter(|c| !c.minor && [0, 5, 7].contains(&c.root));
+    assert!(good.count() * 4 >= chords.len() * 3, "{chords:?}");
 }
 
 #[test]
