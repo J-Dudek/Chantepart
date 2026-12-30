@@ -1,10 +1,11 @@
 //! Assemblage des pages gravées (SVG) en un PDF vectoriel.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::sync::{Arc, LazyLock};
 
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, TextStr};
-use svg2pdf::usvg::{self, ImageHrefResolver, fontdb};
+use svg2pdf::usvg::{self, ImageHrefResolver, fontdb, roxmltree};
 
 use crate::{Error, Result};
 
@@ -35,6 +36,7 @@ static FONTS: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
         include_bytes!("../fonts/LiberationSerif-Bold.ttf").as_slice(),
         include_bytes!("../fonts/LiberationSerif-Italic.ttf").as_slice(),
         include_bytes!("../fonts/DejaVuSerif.ttf").as_slice(),
+        include_bytes!("../fonts/Leipzig.ttf").as_slice(),
     ] {
         db.load_font_data(font.to_vec());
     }
@@ -72,7 +74,7 @@ pub fn export(pages: &[String], paper: Paper, title: &str) -> Result<Vec<u8>> {
 
     let mut kids = Vec::new();
     for svg in pages {
-        let tree = usvg::Tree::from_str(svg, &options).map_err(|e| bad(&e))?;
+        let tree = usvg::Tree::from_str(&flatten_text(svg)?, &options).map_err(|e| bad(&e))?;
         let (chunk, root) =
             svg2pdf::to_chunk(&tree, svg2pdf::ConversionOptions::default()).map_err(|e| bad(&e))?;
         let mut map = HashMap::new();
@@ -105,6 +107,105 @@ pub fn export(pages: &[String], paper: Paper, title: &str) -> Result<Vec<u8>> {
     Ok(pdf.finish())
 }
 
+/// Réécrit les textes gravés par Verovio.
+///
+/// Verovio imbrique plusieurs `<tspan>` sous un `<text>` de taille nulle, ce que le
+/// convertisseur PDF place mal. On les remplace par des textes simples équivalents.
+fn flatten_text(svg: &str) -> Result<String> {
+    let document = roxmltree::Document::parse(svg).map_err(|e| Error::Export(e.to_string()))?;
+    let mut out = String::with_capacity(svg.len());
+    let mut copied = 0;
+    for node in document.descendants().filter(|n| n.has_tag_name("text")) {
+        let range = node.range();
+        if range.start < copied {
+            continue;
+        }
+        out.push_str(&svg[copied..range.start]);
+        copied = range.end;
+        write_runs(&mut out, node);
+    }
+    out.push_str(&svg[copied..]);
+    Ok(out)
+}
+
+fn write_runs(out: &mut String, text: roxmltree::Node) {
+    let class = |name: &str| {
+        text.ancestors()
+            .filter_map(|n| n.attribute("class"))
+            .any(|c| c.split_whitespace().any(|c| c == name))
+    };
+    let bold = class("tempo") || class("reh");
+    let italic = class("mNum") || class("dir") || class("dynam");
+    // Une nouvelle position ouvre un nouveau texte ; sinon les fragments se suivent.
+    let mut current = None;
+    for run in text.descendants().filter(|n| n.is_text()) {
+        let Some(parent) = run.parent().filter(|p| !p.has_tag_name("title")) else {
+            continue;
+        };
+        let inherited = |name: &str| {
+            parent
+                .ancestors()
+                .take_while(|n| n.is_element())
+                .find_map(|n| n.attribute(name))
+        };
+        // Les blancs de mise en forme du SVG ont une taille nulle.
+        let Some(size) = parent.attribute("font-size").filter(|s| *s != "0px") else {
+            continue;
+        };
+        let content: String = run
+            .text()
+            .unwrap_or_default()
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let anchor = parent
+            .ancestors()
+            .find(|n| n.has_tag_name("text") || n.has_attribute("x") || n.has_attribute("y"));
+        if anchor.map(|a| a.id()) != current {
+            if current.is_some() {
+                out.push_str("</text>");
+            }
+            current = anchor.map(|a| a.id());
+            let _ = write!(
+                out,
+                "<text xml:space=\"preserve\" x=\"{}\" y=\"{}\" text-anchor=\"{}\" \
+                 font-weight=\"{}\" font-style=\"{}\">",
+                xml(inherited("x").unwrap_or("0")),
+                xml(inherited("y").unwrap_or("0")),
+                xml(inherited("text-anchor").unwrap_or("start")),
+                if bold { "bold" } else { "normal" },
+                if italic { "italic" } else { "normal" },
+            );
+        }
+        let family = match inherited("font-family") {
+            Some("Leipzig") => "Leipzig",
+            _ => "Liberation Serif",
+        };
+        // La police musicale n'existe pas en gras.
+        let weight = if family == "Leipzig" {
+            " font-weight=\"normal\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            out,
+            "<tspan font-size=\"{}\" font-family=\"{family}\"{weight}>{}</tspan>",
+            xml(size),
+            xml(&content)
+        );
+    }
+    if current.is_some() {
+        out.push_str("</text>");
+    }
+}
+
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +234,20 @@ mod tests {
             width="210" height="297"><rect width="5" height="5"/>
             <image xlink:href="/etc/passwd.png" width="100" height="100"/></svg>"#;
         assert!(export(&[svg.into()], Paper::A4, "").is_ok());
+    }
+
+    #[test]
+    fn aplatit_les_textes_de_verovio() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="210" height="297"><g class="tempo">
+            <text x="37" y="11" font-size="0px"><tspan class="rend"><tspan><tspan font-family="Leipzig"
+            font-size="72px">q</tspan></tspan></tspan><tspan><tspan font-size="40px"> = 118 &lt;</tspan></tspan></text></g>
+            <text font-size="0px"><tspan x="100" y="39" text-anchor="middle"><title>titre</title>
+            <tspan><tspan font-size="60px">Air</tspan></tspan></tspan></text></svg>"#;
+        let flat = flatten_text(svg).unwrap();
+        assert_eq!(flat.matches("<text").count(), 2);
+        assert!(flat.contains(r#"x="37" y="11" text-anchor="start" font-weight="bold""#));
+        assert!(flat.contains(r#"x="100" y="39" text-anchor="middle" font-weight="normal""#));
+        assert!(flat.contains("> = 118 &lt;</tspan>") && !flat.contains("titre"));
+        roxmltree::Document::parse(&flat).unwrap();
     }
 }

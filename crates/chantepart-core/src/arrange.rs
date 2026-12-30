@@ -220,7 +220,7 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
                 note.duration = next - note.start;
             }
             // Un passage rapide sur une même syllabe se joue lié.
-            note.slur = level != Level::Beginner && joined && note.duration <= 6;
+            note.slur = level != Level::Beginner && joined && note.duration <= 3;
         }
         if level == Level::Beginner {
             simplify_end(note, next);
@@ -316,6 +316,14 @@ fn straighten_syncopation(notes: &mut [(Note, bool)]) {
         let beat = start / BEAT * BEAT;
         let paired = i > 0 && notes[i - 1].0.start == beat;
         if paired {
+            let after = beat + BEAT;
+            let free = notes.get(i + 1).is_none_or(|n| n.0.start > after);
+            if end >= after + 6 && free {
+                // Note tenue à contretemps : elle attend le temps suivant.
+                notes[i - 1].0.duration = BEAT;
+                notes[i].0.start = after;
+                notes[i].0.duration = end - after;
+            }
             continue;
         }
         // Le temps est libre : la note s'y installe.
@@ -632,6 +640,7 @@ pub(crate) mod tests {
             assert!(n.start % 6 == 0 && n.duration % 6 == 0, "{n:?}");
             if n.start % 12 != 0 {
                 assert_eq!(a.notes[i - 1].start, n.start - 6, "syncope {n:?}");
+                assert_eq!(n.duration, 6, "contretemps tenu {n:?}");
             }
         }
         let b = arrange(&analysis(&busy), &options("flute", Level::Expert)).unwrap();

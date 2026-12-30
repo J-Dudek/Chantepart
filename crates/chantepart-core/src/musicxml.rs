@@ -68,6 +68,10 @@ pub fn export(score: &Arrangement) -> Result<String> {
                 transposition(&mut x, instrument.transposition);
             }
             if run > 1 {
+                if index == 0 {
+                    // Séparé de la clé : Verovio la répéterait après les silences.
+                    x.push_str("</attributes><attributes>");
+                }
                 let _ = write!(
                     x,
                     "<measure-style><multiple-rest>{run}</multiple-rest></measure-style>"
