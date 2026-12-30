@@ -38,6 +38,9 @@ export class Player {
   private speed = 1;
   private end = 0;
   private wave?: PeriodicWave;
+  /** Passage repris sans fin, à la place d'une lecture jusqu'au bout. */
+  private loop = false;
+  private round = 0;
   private frame = 0;
   private timer = 0;
   private run = 0;
@@ -53,7 +56,7 @@ export class Player {
     score: Score,
     instrument: { transposition: number; timbre: string },
     source: Source,
-    options: { from: number; speed: number; rate: number },
+    options: { from: number; speed: number; rate: number; loop?: { from: number; to: number } | null },
   ): Promise<void> {
     this.stop();
     const run = ++this.run;
@@ -72,10 +75,19 @@ export class Player {
     this.master = master;
     this.notes = timeline(score, instrument.transposition);
     this.speed = source === 'score' ? options.speed : 1;
-    this.begin = Math.max(0, options.from);
+    this.loop = !!options.loop;
+    this.round = 0;
+    this.begin = Math.max(0, options.loop?.from ?? options.from);
     this.origin = context.currentTime + 0.08;
-    this.next = this.notes.findIndex((n) => n.to > this.begin + 0.02);
-    this.end = Math.max(this.notes.at(-1)?.to ?? 0, buffer?.duration ?? 0);
+    if (options.loop) {
+      const { from, to } = options.loop;
+      this.end = to;
+      this.notes = this.notes.filter((n) => n.from >= from - 0.01 && n.from < to - 0.01);
+      this.next = 0;
+    } else {
+      this.end = Math.max(this.notes.at(-1)?.to ?? 0, buffer?.duration ?? 0);
+      this.next = this.notes.findIndex((n) => n.to > this.begin + 0.02);
+    }
     this.wave = harmonics(context, TIMBRES[instrument.timbre] ?? [1, 0.5, 0.25]);
 
     if (buffer) {
@@ -84,6 +96,9 @@ export class Player {
       const gain = context.createGain();
       gain.gain.value = source === 'both' ? 0.55 : 0.9;
       node.connect(gain).connect(master);
+      if (options.loop) {
+        [node.loop, node.loopStart, node.loopEnd] = [true, this.begin, this.end];
+      }
       node.start(this.origin, this.begin);
       this.recording = node;
     }
@@ -113,15 +128,21 @@ export class Player {
     this.note.set(null);
   }
 
+  /** Durée jouée depuis le début, tours compris, dans le temps du morceau. */
+  private played(): number {
+    return Math.max(0, this.context!.currentTime - this.origin) * this.speed;
+  }
+
   private position(): number {
-    return this.begin + Math.max(0, this.context!.currentTime - this.origin) * this.speed;
+    const played = this.played();
+    return this.begin + (this.loop ? played % (this.end - this.begin) : played);
   }
 
   private follow(): void {
     const time = this.position();
     this.time.set(time);
     this.note.set(sounding(this.notes, time));
-    if (time >= this.end) {
+    if (!this.loop && time >= this.end) {
       this.stop();
       this.time.set(0);
       return;
@@ -133,15 +154,26 @@ export class Player {
     if (this.next < 0) {
       return;
     }
-    const horizon = this.position() + AHEAD * this.speed;
-    while (this.next < this.notes.length && this.notes[this.next]!.from < horizon) {
-      this.sound(this.notes[this.next++]!);
+    const horizon = this.played() + AHEAD * this.speed;
+    const length = this.end - this.begin;
+    while (this.next < this.notes.length) {
+      const note = this.notes[this.next]!;
+      const lap = this.round * length;
+      if (note.from - this.begin + lap >= horizon) {
+        return;
+      }
+      this.sound(note, lap);
+      this.next++;
+      if (this.loop && this.next === this.notes.length) {
+        this.next = 0;
+        this.round++;
+      }
     }
   }
 
-  private sound(note: TimedNote): void {
+  private sound(note: TimedNote, lap: number): void {
     const context = this.context!;
-    const at = (time: number) => this.origin + (time - this.begin) / this.speed;
+    const at = (time: number) => this.origin + (time - this.begin + lap) / this.speed;
     const start = Math.max(at(note.from), context.currentTime);
     const stop = Math.max(at(note.to) - (note.legato ? 0 : 0.03), start + 0.05);
     const oscillator = context.createOscillator();

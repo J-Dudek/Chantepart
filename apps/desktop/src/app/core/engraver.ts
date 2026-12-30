@@ -1,6 +1,15 @@
 import { Injectable } from '@angular/core';
 import type { VerovioOptions } from 'verovio';
 import type { VerovioToolkit } from 'verovio/esm';
+import { Paper } from './model';
+
+/** Page gravée, en dixièmes de millimètre. */
+const PAGES: Record<Paper, { width: number; height: number; top: number; side: number }> = {
+  A4: { width: 2100, height: 2970, top: 120, side: 120 },
+  A5: { width: 1480, height: 2100, top: 70, side: 60 },
+  // Gravée sur une page plus petite puis agrandie : les notes se lisent à bout de bras.
+  Lyre: { width: 1700, height: 1198, top: 45, side: 45 },
+};
 
 /** Grave du MusicXML en SVG avec Verovio (WebAssembly, chargé à la demande). */
 @Injectable({ providedIn: 'root' })
@@ -26,8 +35,8 @@ export class Engraver {
   }
 
   /** Pages prêtes à imprimer. */
-  async paper(xml: string, format: 'A4' | 'A5'): Promise<string[]> {
-    const small = format === 'A5';
+  async paper(xml: string, format: Paper): Promise<string[]> {
+    const page = PAGES[format];
     const toolkit = await this.ready();
     toolkit.setOptions({ breaks: 'auto' });
     toolkit.loadData(xml);
@@ -37,15 +46,15 @@ export class Engraver {
       .replace(/(<rend [^>]*halign="center" valign="top")/, '$1 fontsize="x-large"');
     return this.render(mei, {
       scale: 100,
-      pageWidth: small ? 1480 : 2100,
-      pageHeight: small ? 2100 : 2970,
+      pageWidth: page.width,
+      pageHeight: page.height,
       adjustPageHeight: false,
       header: 'encoded',
       footer: 'none',
-      pageMarginTop: small ? 70 : 120,
-      pageMarginBottom: small ? 60 : 100,
-      pageMarginLeft: small ? 60 : 120,
-      pageMarginRight: small ? 60 : 120,
+      pageMarginTop: page.top,
+      pageMarginBottom: page.top - 10,
+      pageMarginLeft: page.side,
+      pageMarginRight: page.side,
     });
   }
 

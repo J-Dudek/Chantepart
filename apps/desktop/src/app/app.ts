@@ -86,6 +86,7 @@ import { Working } from './features/working';
     :host {
       display: block;
       height: 100vh;
+      overflow-y: auto;
     }
     .centre {
       display: grid;

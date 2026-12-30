@@ -42,17 +42,29 @@
   <div #menu id="export" class="j6n-dropdown__menu" popover>
     <button type="button" class="j6n-dropdown__item" (click)="export('pdfA4')">PDF, page A4</button>
     <button type="button" class="j6n-dropdown__item" (click)="export('pdfA5')">PDF, page A5</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdfLyre')">
+      PDF pour lyre, A5 couché en gros
+    </button>
     <button type="button" class="j6n-dropdown__item" (click)="export('musicXml')">
       MusicXML, pour MuseScore
     </button>
     <button type="button" class="j6n-dropdown__item" (click)="export('midi')">MIDI</button>
+    <button
+      type="button"
+      class="j6n-dropdown__item"
+      popovertarget="export"
+      popovertargetaction="hide"
+      (click)="store.choosingParts.set(true)"
+    >
+      Plusieurs pupitres d’un coup…
+    </button>
   </div>
 </header>
 
 <aside aria-label="Réglages">
   <div class="j6n-field">
     <label class="j6n-label" for="instrument">Instrument</label>
-    <select id="instrument" class="j6n-select" (change)="store.show({ instrument: value($event) })">
+    <select id="instrument" class="j6n-select" (change)="store.change({ instrument: value($event) })">
       @for (family of families(); track family.name) {
         <optgroup [label]="family.name">
           @for (instrument of family.instruments; track instrument.id) {
@@ -68,7 +80,7 @@
   @if (session?.hasVoice && session?.hasLead) {
     <div class="j6n-field">
       <label class="j6n-label" for="follow">Mélodie suivie</label>
-      <select id="follow" class="j6n-select" (change)="store.rewrite({ follow: $any(value($event)) })">
+      <select id="follow" class="j6n-select" (change)="store.change({ follow: $any(value($event)) })">
         <option value="voice" [selected]="settings.follow === 'voice'">La voix</option>
         <option value="instruments" [selected]="settings.follow === 'instruments'">Les instruments</option>
       </select>
@@ -85,7 +97,7 @@
             name="level"
             [value]="level.id"
             [checked]="level.id === settings.level"
-            (change)="store.show({ level: level.id })"
+            (change)="store.change({ level: level.id })"
           />
           {{ level.name }}
         </label>
@@ -116,12 +128,67 @@
   @if (settings.follow === 'voice' && (session?.spoken ?? 0) >= 0.02) {
     <div class="j6n-field">
       <label class="j6n-label" for="spoken">Passages parlés</label>
-      <select id="spoken" class="j6n-select" (change)="store.rewrite({ spoken: $any(value($event)) })">
+      <select id="spoken" class="j6n-select" (change)="store.change({ spoken: $any(value($event)) })">
         <option value="rhythm" [selected]="settings.spoken === 'rhythm'">Rythme seul</option>
         <option value="rest" [selected]="settings.spoken === 'rest'">En silence</option>
         <option value="pitch" [selected]="settings.spoken === 'pitch'">Intonation de la voix</option>
       </select>
     </div>
+  }
+
+  @if (store.patches().length) {
+    <button
+      type="button"
+      class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+      title="Revenir à la partition d’origine. Ctrl+Z rétablit vos corrections."
+      (click)="store.clearPatches()"
+    >
+      Retirer mes corrections
+    </button>
+  }
+
+  <h2>Affichage</h2>
+  <div class="j6n-field">
+    <label class="j6n-label" for="chords">Accords</label>
+    <select
+      id="chords"
+      class="j6n-select"
+      [disabled]="!score?.chords?.length"
+      (change)="store.view({ chords: $any(value($event)) })"
+    >
+      <option value="none" [selected]="settings.view.chords === 'none'">Aucun</option>
+      <option value="instrument" [selected]="settings.view.chords === 'instrument'">
+        Dans le ton de l’instrument
+      </option>
+      <option value="concert" [selected]="settings.view.chords === 'concert'">Pour piano ou guitare</option>
+    </select>
+  </div>
+  <label class="j6n-toggle">
+    <input
+      type="checkbox"
+      role="switch"
+      [checked]="settings.view.repeats"
+      (change)="store.view({ repeats: checked($event) })"
+    />
+    <span class="j6n-toggle__track"></span>
+    Barres de reprise
+  </label>
+  @if (hasLyrics()) {
+    <label class="j6n-toggle">
+      <input
+        type="checkbox"
+        role="switch"
+        [checked]="settings.view.lyrics"
+        (change)="store.view({ lyrics: checked($event) })"
+      />
+      <span class="j6n-toggle__track"></span>
+      Paroles
+    </label>
+  }
+  @if (session?.hasAudio && session?.hasVoice && !session?.words) {
+    <button type="button" class="j6n-btn j6n-btn--secondary j6n-btn--sm" (click)="store.findLyrics()">
+      Chercher les paroles
+    </button>
   }
 
   <h2>Hauteur</h2>
@@ -131,7 +198,7 @@
         type="checkbox"
         role="switch"
         [checked]="settings.keepKey"
-        (change)="store.rewrite({ keepKey: checked($event) })"
+        (change)="store.change({ keepKey: checked($event) })"
       />
       <span class="j6n-toggle__track"></span>
       Garder le ton du morceau
@@ -177,9 +244,9 @@
     </div>
     <div class="stepper">
       <label for="meter">Mesure</label>
-      <select id="meter" (change)="rhythm({ meter: +value($event) })">
-        @for (meter of [2, 3, 4]; track meter) {
-          <option [value]="meter" [selected]="meter === score.meter">{{ meter }}/4</option>
+      <select id="meter" (change)="setMeter(value($event))">
+        @for (name of meters; track name) {
+          <option [value]="name" [selected]="name === meter()">{{ name }}</option>
         }
       </select>
     </div>
@@ -223,7 +290,7 @@
     >
       ↷
     </button>
-    @if (store.selectedNote(); as note) {
+    @if (store.selection().length) {
       <span class="gap"></span>
       <button
         type="button"
@@ -241,25 +308,78 @@
       >
         ↓
       </button>
+      <button
+        type="button"
+        title="Une double croche plus tôt (Alt+←)"
+        aria-label="Une double croche plus tôt"
+        (click)="nudge(-1)"
+      >
+        ←
+      </button>
+      <button
+        type="button"
+        title="Une double croche plus tard (Alt+→)"
+        aria-label="Une double croche plus tard"
+        (click)="nudge(1)"
+      >
+        →
+      </button>
       <span class="gap"></span>
       <label class="length">
         <span class="j6n-sr-only">Durée</span>
         <select (change)="resize(+value($event))">
           @for (item of durations; track item.ticks) {
-            <option [value]="item.ticks" [selected]="item.ticks === note.duration">{{ item.name }}</option>
+            <option [value]="item.ticks" [selected]="item.ticks === common().duration">
+              {{ item.name }}
+            </option>
           }
-          @if (!known(note.duration)) {
-            <option selected disabled>Autre durée</option>
+          @if (!known(common().duration)) {
+            <option selected disabled>{{ common().duration ? 'Autre durée' : 'Durées variées' }}</option>
           }
         </select>
       </label>
-      <button type="button" [attr.aria-pressed]="note.slur" (click)="mark('slur')">Lier</button>
-      <button type="button" [attr.aria-pressed]="note.breath" (click)="mark('breath')">Respirer</button>
+      <button type="button" [attr.aria-pressed]="common().slur" (click)="mark('slur')">Lier</button>
+      <button type="button" [attr.aria-pressed]="common().breath" (click)="mark('breath')">Respirer</button>
       <span class="gap"></span>
       <button type="button" title="Ajouter une note après (Inser)" (click)="add()">Ajouter</button>
       <button type="button" title="Remplacer par un silence (Suppr)" (click)="erase()">Effacer</button>
+      @if (store.selection().length === 1) {
+        <input
+          #field
+          class="lyric"
+          type="text"
+          aria-label="Parole"
+          placeholder="Parole"
+          title="Syllabe sous la note. Terminez par un tiret si le mot continue ; Entrée passe à la note suivante."
+          maxlength="40"
+          [value]="lyric()"
+          (change)="sing(field)"
+          (keydown.enter)="sing(field, $event)"
+        />
+      }
+      @if (score?.loopTicks) {
+        <span class="gap"></span>
+        <button
+          type="button"
+          title="Chaque correction vaut pour toutes les boucles identiques"
+          [attr.aria-pressed]="store.everyLoop()"
+          (click)="store.everyLoop.set(!store.everyLoop())"
+        >
+          Toutes les boucles
+        </button>
+        <button
+          type="button"
+          title="Recopie ce passage sur les autres boucles qui lui ressemblent"
+          (click)="copyToLoops()"
+        >
+          Recopier
+        </button>
+      }
+      @if (copies() > 0) {
+        <span class="hint">+ {{ copies() }} {{ copies() > 1 ? 'copies' : 'copie' }}</span>
+      }
     } @else {
-      <span class="hint">Cliquez sur une note pour la corriger</span>
+      <span class="hint">Cliquez sur une note pour la corriger, Maj+clic pour en prendre plusieurs</span>
     }
     <span class="end"></span>
     <button
@@ -318,5 +438,13 @@
       </select>
     </label>
   }
+  <label class="loop">
+    <input type="checkbox" [checked]="looping()" (change)="looping.set(checked($event)); player.stop()" />
+    {{ store.selection().length > 1 ? 'Répéter la sélection' : 'Répéter' }}
+  </label>
   <span class="current">{{ description() }}</span>
 </footer>
+
+@if (store.choosingParts()) {
+  <app-ensemble />
+}

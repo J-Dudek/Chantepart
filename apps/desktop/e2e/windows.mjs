@@ -40,6 +40,20 @@ async function scenario() {
     await page.getByRole('button', { name: 'Écouter' }).click();
     await page.locator('g.note.playing').first().waitFor({ timeout: 15_000 });
     console.log('Lecture en cours.');
+    // Une correction traverse un changement d'instrument, reprises et accords affichés.
+    await page.getByRole('button', { name: 'Arrêter' }).click();
+    await page.locator('g.note .notehead').nth(2).click();
+    await page.keyboard.press('ArrowUp');
+    await page.getByRole('button', { name: 'Retirer mes corrections' }).waitFor({ timeout: 15_000 });
+    await page.getByLabel('Instrument', { exact: true }).selectOption('saxophone-alto');
+    await page.getByLabel('Accords').selectOption('instrument');
+    await page.getByText('Barres de reprise').click();
+    await page.locator('g.harm').first().waitFor({ timeout: 15_000 });
+    const failure = await page.getByRole('alert').textContent();
+    if (failure?.trim()) {
+      throw new Error(failure);
+    }
+    console.log('Correction, accords et reprises en place.');
   } finally {
     await page.screenshot({ path: screenshot }).catch(() => undefined);
   }

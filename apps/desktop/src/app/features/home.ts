@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Store } from '../core/store';
+import { clock } from '../core/timing';
 
 @Component({
   selector: 'app-home',
@@ -12,7 +13,33 @@ import { Store } from '../core/store';
         <p>La mélodie chantée d’un morceau, écrite pour votre instrument.</p>
       </header>
 
-      @if (store.picked(); as picked) {
+      @if (store.recording(); as take) {
+        <section aria-labelledby="take">
+          <h2 id="take">Enregistrement en cours</h2>
+          <p class="take j6n-mono">{{ clock(take.seconds) }}</p>
+          <div
+            class="meter"
+            role="meter"
+            aria-label="Niveau du micro"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [attr.aria-valuenow]="level()"
+          >
+            <div [style.width.%]="level()"></div>
+          </div>
+          <p class="j6n-muted">
+            Chantez ou jouez seul, près du micro. Un bruit de fond régulier ne gêne pas, une musique si.
+          </p>
+          <div class="actions">
+            <button type="button" class="j6n-btn" (click)="store.stopRecording(true)">
+              Terminer et écrire la partition
+            </button>
+            <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.stopRecording(false)">
+              Abandonner
+            </button>
+          </div>
+        </section>
+      } @else if (store.picked(); as picked) {
         <section aria-labelledby="picked">
           <h2 id="picked">{{ picked.name }}</h2>
           <p>Que contient ce fichier ?</p>
@@ -38,6 +65,12 @@ import { Store } from '../core/store';
             MP3, WAV, FLAC, OGG, M4A, AIFF ou projet .chantepart, 15 minutes au plus
           </p>
         </section>
+        <p class="micro">
+          Pas de fichier ?
+          <button type="button" class="j6n-btn j6n-btn--secondary j6n-btn--sm" (click)="store.record()">
+            Chanter au micro
+          </button>
+        </p>
       }
 
       <footer>
@@ -107,6 +140,29 @@ import { Store } from '../core/store';
     .choice span {
       font-size: var(--j6n-text-sm);
     }
+    .take {
+      margin: var(--j6n-space-3) 0;
+      font-size: var(--j6n-text-2xl);
+    }
+    .meter {
+      height: 10px;
+      overflow: hidden;
+      border-radius: var(--j6n-radius-sm);
+      background: var(--j6n-surface-2);
+    }
+    .meter div {
+      height: 100%;
+      background: var(--j6n-accent);
+      transition: width 80ms linear;
+    }
+    .actions,
+    .micro {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--j6n-space-3);
+      margin: 0;
+    }
     footer {
       font-size: var(--j6n-text-xs);
       color: var(--j6n-text-muted);
@@ -118,4 +174,10 @@ import { Store } from '../core/store';
 })
 export class Home {
   protected readonly store = inject(Store);
+  protected readonly clock = clock;
+  /** Niveau en décibels ramené de 0 à 100, plus parlant que la crête brute. */
+  protected readonly level = computed(() => {
+    const peak = this.store.recording()?.peak ?? 0;
+    return Math.round(Math.max(0, Math.min(100, 100 + 40 * Math.log10(Math.max(peak, 1e-4)))));
+  });
 }

@@ -3,11 +3,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chantepart_core::models::Models;
-use chantepart_core::project::Project;
+use chantepart_core::project::{Project, Sounds};
 use serde::Serialize;
+
+use crate::recorder::Recorder;
 
 pub struct AppState {
     pub models: Models,
+    /// Dossier des prises au micro.
+    pub takes: PathBuf,
+    pub recorder: Mutex<Option<Recorder>>,
     pub cancel: Arc<AtomicBool>,
     busy: AtomicBool,
     inner: Mutex<Inner>,
@@ -26,13 +31,7 @@ pub struct Session {
     pub project: Project,
     /// Fichier projet, une fois enregistré.
     pub path: Option<PathBuf>,
-    pub audio: Option<Audio>,
-}
-
-/// Sons à écouter, en PCM 16 bits mono.
-pub struct Audio {
-    pub mix: Vec<i16>,
-    pub voice: Vec<i16>,
+    pub audio: Option<Sounds>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -58,6 +57,8 @@ impl AppState {
     pub fn new(data: &Path) -> Self {
         Self {
             models: Models::new(data.join("modeles")),
+            takes: data.join("enregistrements"),
+            recorder: Mutex::default(),
             cancel: Arc::default(),
             busy: AtomicBool::new(false),
             inner: Mutex::default(),

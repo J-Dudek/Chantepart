@@ -49,6 +49,10 @@ import { Store } from '../core/store';
       color: #2c7a4b;
       fill: #2c7a4b;
     }
+    .sheet ::ng-deep g.twin {
+      color: #b45309;
+      fill: #b45309;
+    }
     .sheet ::ng-deep g.selected {
       color: #c2410c;
       fill: #c2410c;
@@ -79,18 +83,23 @@ export class ScoreView {
     inject(DestroyRef).onDestroy(() => observer.disconnect());
 
     effect(() => {
-      const [xml, width, zoom] = [this.store.xml(), this.width(), this.zoom()];
+      const [xml, width, zoom] = [this.store.engraving().xml, this.width(), this.zoom()];
       if (xml && width > 100) {
         void this.draw(xml, width, zoom);
       }
     });
     effect(() => {
       this.drawn();
-      this.mark('selected', this.store.selected());
+      const { selection, targets, cursor } = this.store;
+      this.mark('twin', targets());
+      this.mark('selected', selection());
+      this.reveal(cursor());
     });
     effect(() => {
       this.drawn();
-      this.mark('playing', this.player.note());
+      const note = this.player.note();
+      this.mark('playing', note === null ? [] : [note]);
+      this.reveal(note);
     });
   }
 
@@ -117,19 +126,25 @@ export class ScoreView {
     }
   }
 
-  /** Une note tenue par-dessus une barre est dessinée en plusieurs morceaux. */
-  private mark(name: string, id: number | null): void {
-    const sheet = this.sheet().nativeElement;
-    sheet.querySelectorAll(`.${name}`).forEach((e) => e.classList.remove(name));
-    if (id === null) {
-      return;
-    }
-    const pieces = sheet.querySelectorAll(`g.note[id^="n${id}-"]`);
-    pieces.forEach((e) => e.classList.add(name));
-    const first = pieces[0];
+  /** Dessins d'une note : plusieurs quand elle est tenue par-dessus une barre. */
+  private pieces(id: number): NodeListOf<Element> {
+    // Un passage répété n'est écrit qu'une fois.
+    const written = this.store.engraving().passes[id] ?? id;
+    return this.sheet().nativeElement.querySelectorAll(`g.note[id^="n${written}-"]`);
+  }
+
+  private mark(name: string, ids: readonly number[]): void {
+    const { nativeElement } = this.sheet();
+    nativeElement.querySelectorAll(`.${name}`).forEach((e) => e.classList.remove(name));
+    ids.forEach((id) => this.pieces(id).forEach((e) => e.classList.add(name)));
+  }
+
+  /** Amène une note sous les yeux. */
+  private reveal(id: number | null): void {
+    const first = id === null ? undefined : this.pieces(id)[0];
     if (first) {
       const box = first.getBoundingClientRect();
-      const view = sheet.closest('.scroll')?.getBoundingClientRect();
+      const view = first.closest('.scroll')?.getBoundingClientRect();
       if (view && (box.top < view.top + 40 || box.bottom > view.bottom - 40)) {
         const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
         first.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
@@ -137,11 +152,15 @@ export class ScoreView {
     }
   }
 
-  protected pick(event: Event): void {
+  protected pick(event: MouseEvent): void {
     // Le clavier agit ensuite sur la partition, et non sur le dernier réglage touché.
     this.sheet().nativeElement.closest<HTMLElement>('.scroll')?.focus({ preventScroll: true });
     const note = (event.target as Element).closest('g.note');
     const id = note && /^n(\d+)-/.exec(note.id)?.[1];
-    this.store.selected.set(id ? Number(id) : null);
+    const mode = event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : 'one';
+    // Un clic à côté, touche enfoncée, ne fait pas perdre une longue sélection.
+    if (id || mode === 'one') {
+      this.store.select(id ? Number(id) : null, mode);
+    }
   }
 }

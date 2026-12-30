@@ -66,6 +66,8 @@
 }
 
 aside {
+  /* Les cases masquées des interrupteurs défilent avec la colonne, pas avec la page. */
+  position: relative;
   grid-area: side;
   display: flex;
   flex-direction: column;
@@ -150,6 +152,7 @@ dd {
 .stepper select,
 .tools button,
 .tools select,
+.tools .lyric,
 footer select {
   min-width: 32px;
   height: 32px;
@@ -190,6 +193,7 @@ footer select {
 }
 
 main {
+  position: relative;
   grid-area: main;
   display: flex;
   flex-direction: column;
@@ -267,4 +271,12 @@ footer label {
   flex: 1;
   text-align: right;
   color: var(--j6n-text-muted);
+}
+
+.tools .lyric {
+  width: 12ch;
+}
+
+.loop input {
+  accent-color: var(--j6n-accent);
 }

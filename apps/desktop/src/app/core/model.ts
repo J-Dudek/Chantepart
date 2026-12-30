@@ -8,7 +8,7 @@ export const LEVELS: readonly { id: Level; name: string }[] = [
   { id: 'expert', name: 'Expert' },
 ];
 
-/** Douzièmes de temps : la plus petite unité de la partition. */
+/** Durée d'une noire, en unités de la partition. */
 export const BEAT = 12;
 
 export interface Instrument {
@@ -35,18 +35,29 @@ export interface Note {
   breath: boolean;
   /** Voix parlée : tête de note en croix. */
   spoken: boolean;
+  /** Syllabe chantée ; un tiret final annonce la suite du mot. */
+  lyric?: string;
 }
+
+/** Correction, telle que le moteur la conserve. Opaque pour l'interface. */
+export type Patch = Readonly<Record<string, unknown>>;
 
 export interface Score {
   instrument: string;
   level: Level;
   title: string;
   artist: string;
+  /** Nombre de temps par mesure. */
   meter: number;
+  /** Temps divisés en trois (6/8, 12/8). */
+  compound: boolean;
   tempo: number;
   key: { fifths: number; minor: boolean };
   keyName: string;
   shift: number;
+  chords: { start: number; root: number; minor: boolean }[];
+  /** Durée de la boucle du morceau, s'il en répète une. */
+  loopTicks: number | null;
   beats: number[];
   notes: Note[];
   notices: string[];
@@ -56,6 +67,22 @@ export interface RhythmOptions {
   tempo: number | null;
   meter: number | null;
   downbeatShift: number;
+  compound: boolean | null;
+}
+
+export type Chords = 'none' | 'instrument' | 'concert';
+
+/** Ce que l'on écrit en plus des notes. */
+export interface View {
+  chords: Chords;
+  repeats: boolean;
+  lyrics: boolean;
+}
+
+export interface Engraving {
+  xml: string;
+  /** Notes des passages répétés → note écrite qui les représente. */
+  passes: Record<number, number>;
 }
 
 export interface Settings {
@@ -66,6 +93,11 @@ export interface Settings {
   spoken: Spoken;
   follow: Follow;
   rhythm: RhythmOptions;
+  view: View;
+  /** Transposition imposée, pour accorder plusieurs pupitres. */
+  shift?: number | null;
+  /** Pupitres exportés ensemble. */
+  ensemble?: string[];
 }
 
 export interface ModelInfo {
@@ -83,6 +115,9 @@ export interface Bootstrap {
   missing: ModelInfo[];
   /** Fichier donné au lancement. */
   picked: Picked | null;
+  /** Modèle facultatif des paroles. */
+  lyrics: ModelInfo;
+  hasLyrics: boolean;
 }
 
 export interface Session {
@@ -95,7 +130,9 @@ export interface Session {
   hasVoice: boolean;
   hasLead: boolean;
   saved: boolean;
-  scores: Record<string, Score>;
+  /** Nombre de mots reconnus. */
+  words: number;
+  patches: Patch[];
   settings: Partial<Settings> | null;
   listenRate: number;
 }
@@ -105,12 +142,23 @@ export interface Picked {
   kind: 'audio' | 'project' | 'unsupported';
 }
 
-export type Stage = 'download' | 'decode' | 'separate' | 'transcribe' | 'instruments' | 'rhythm';
+/** Prise au micro en cours. */
+export interface MicLevel {
+  seconds: number;
+  peak: number;
+}
+
+export type Stage = 'download' | 'decode' | 'separate' | 'transcribe' | 'instruments' | 'rhythm' | 'lyrics';
 
 export interface Progress {
   stage: Stage;
   ratio: number;
 }
 
-export type ExportFormat = 'pdfA4' | 'pdfA5' | 'musicXml' | 'midi';
+export type ExportFormat = 'pdfA4' | 'pdfA5' | 'pdfLyre' | 'musicXml' | 'midi';
+export type Paper = 'A4' | 'A5' | 'Lyre';
 export type Track = 'mix' | 'voice';
+
+/** Durée d'un temps : une noire, ou une noire pointée. */
+export const beatTicks = (score: Pick<Score, 'compound'>): number => (score.compound ? (BEAT * 3) / 2 : BEAT);
+export const barTicks = (score: Pick<Score, 'compound' | 'meter'>): number => score.meter * beatTicks(score);

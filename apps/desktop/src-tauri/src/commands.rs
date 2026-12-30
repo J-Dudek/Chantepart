@@ -1,7 +1,6 @@
 //! Commandes offertes à l'interface. Aucune ne reçoit de chemin de fichier : les
 //! fichiers sont toujours désignés par l'utilisateur dans une fenêtre du système.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -9,10 +8,14 @@ use std::time::{Duration, Instant};
 
 use chantepart_core::arrange::{self, Arrangement, Options};
 use chantepart_core::instrument::{self, Instrument};
-use chantepart_core::models::ModelInfo;
+use chantepart_core::lyrics::Listener;
+use chantepart_core::models::{self, ModelInfo};
+use chantepart_core::musicxml::{Engraving, View};
+use chantepart_core::notation::Note;
+use chantepart_core::patch::{self, Patch};
 use chantepart_core::pdf::{self, Paper};
 use chantepart_core::progress::{Job, Stage};
-use chantepart_core::project::{Project, write_atomic};
+use chantepart_core::project::{Project, Sounds, write_atomic};
 use chantepart_core::{Error, analysis, audio as sound, init_runtime, midi, musicxml};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
@@ -20,7 +23,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::paths;
-use crate::state::{AUDIO_EXTENSIONS, AppState, Audio, Kind, PROJECT_EXTENSION, Picked, Session};
+use crate::recorder::Recorder;
+use crate::state::{AUDIO_EXTENSIONS, AppState, Kind, PROJECT_EXTENSION, Picked, Session};
 
 type Answer<T> = Result<T, String>;
 
@@ -38,6 +42,9 @@ pub struct Bootstrap {
     instruments: &'static [Instrument],
     missing: Vec<ModelInfo>,
     picked: Option<Picked>,
+    /// Modèle facultatif des paroles.
+    lyrics: ModelInfo,
+    has_lyrics: bool,
 }
 
 #[derive(Serialize)]
@@ -52,7 +59,9 @@ pub struct SessionView {
     has_voice: bool,
     has_lead: bool,
     saved: bool,
-    scores: BTreeMap<String, Arrangement>,
+    /// Nombre de mots reconnus.
+    words: usize,
+    patches: Vec<Patch>,
     settings: serde_json::Value,
     listen_rate: u32,
 }
@@ -69,7 +78,8 @@ impl SessionView {
             has_voice: !project.analysis.notes.is_empty(),
             has_lead: !project.analysis.lead.is_empty(),
             saved: session.path.is_some(),
-            scores: project.scores.clone(),
+            words: project.analysis.words.len(),
+            patches: project.patches.clone(),
             settings: project.settings.clone(),
             listen_rate: LISTEN_RATE,
         }
@@ -120,6 +130,8 @@ pub fn bootstrap(state: State<AppState>) -> Bootstrap {
         instruments: instrument::all(),
         missing: state.models.missing(),
         picked: state.lock().at_start.take(),
+        lyrics: models::LYRICS,
+        has_lyrics: state.models.has_lyrics(),
     }
 }
 
@@ -182,23 +194,22 @@ pub async fn open_picked(app: AppHandle, solo: bool) -> Answer<SessionView> {
             .clone()
             .ok_or_else(|| Error::Invalid("aucun fichier choisi".into()))?;
         let session = if crate::state::kind(&path) == Kind::Project {
+            let (project, audio) = Project::load(&path)?;
             Session {
-                project: Project::load(&path)?,
+                project,
                 path: Some(path),
-                audio: None,
+                audio,
             }
         } else {
             if let Some(model) = state.models.missing().first() {
                 return Err(Error::ModelMissing(model.name.into()));
             }
-            let library = paths::runtime_library(app)
-                .ok_or_else(|| Error::Runtime("ONNX Runtime est introuvable".into()))?;
-            init_runtime(&library)?;
+            start_runtime(app)?;
             let outcome = analysis::analyse(&path, &state.models, solo, job)?;
             Session {
                 project: Project::new(outcome.analysis),
                 path: None,
-                audio: Some(Audio {
+                audio: Some(Sounds {
                     mix: sound::to_pcm16(&outcome.mix, LISTEN_RATE)?,
                     voice: sound::to_pcm16(&outcome.voice, LISTEN_RATE)?,
                 }),
@@ -211,21 +222,126 @@ pub async fn open_picked(app: AppHandle, solo: bool) -> Answer<SessionView> {
     .await
 }
 
+fn start_runtime(app: &AppHandle) -> Result<(), Error> {
+    let library = paths::runtime_library(app)
+        .ok_or_else(|| Error::Runtime("ONNX Runtime est introuvable".into()))?;
+    init_runtime(&library)
+}
+
+/// Reconnaît les paroles, en installant d'abord le modèle s'il manque.
+/// Rend le nombre de mots trouvés.
+#[tauri::command]
+pub async fn find_lyrics(app: AppHandle) -> Answer<usize> {
+    heavy(app, |app, state, job| {
+        let voice = state
+            .lock()
+            .session
+            .as_ref()
+            .and_then(|s| s.audio.as_ref())
+            .map(|a| a.voice.iter().map(|s| f32::from(*s) / 32_768.0).collect())
+            .ok_or_else(|| Error::Invalid("l'enregistrement n'est pas disponible".into()))?;
+        let voice: Vec<f32> = voice;
+        if !state.models.has_lyrics() {
+            state.models.install_lyrics(job)?;
+        }
+        start_runtime(app)?;
+        let words = Listener::load(&state.models.lyrics())?.words(&voice, LISTEN_RATE, job)?;
+        let count = words.len();
+        if let Some(session) = &mut state.lock().session {
+            session.project.analysis.words = words;
+        }
+        Ok(count)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn record_start(app: AppHandle) -> Answer<()> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut recorder = state.recorder.lock().map_err(|e| e.to_string())?;
+        if recorder.is_some() {
+            return Err("Un enregistrement est déjà en cours.".to_owned());
+        }
+        let events = app.clone();
+        *recorder = Some(Recorder::start(move |level| {
+            let _ = events.emit("level", level);
+        })?);
+        Ok(())
+    })
+    .await?
+}
+
+/// Arrête l'enregistrement. Avec `keep`, la prise devient le fichier à ouvrir.
+#[tauri::command]
+pub async fn record_stop(app: AppHandle, keep: bool) -> Answer<Option<Picked>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let recorder = state.recorder.lock().map_err(|e| e.to_string())?.take();
+        let Some(recorder) = recorder else {
+            return Ok(None);
+        };
+        let take = recorder.finish()?;
+        if !keep {
+            return Ok(None);
+        }
+        Ok(Some(state.pick(take.save(&state.takes)?)))
+    })
+    .await?
+}
+
 #[tauri::command]
 pub fn cancel(state: State<AppState>) {
     state.cancel.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
-pub async fn arrange(state: State<'_, AppState>, options: Options) -> Answer<Arrangement> {
+pub async fn arrange(
+    state: State<'_, AppState>,
+    options: Options,
+    patches: Vec<Patch>,
+) -> Answer<Arrangement> {
     let inner = state.lock();
     let session = inner.session.as_ref().ok_or("Aucun morceau ouvert.")?;
-    arrange::arrange(&session.project.analysis, &options).map_err(text)
+    arrange::arrange(&session.project.analysis, &options, &patches).map_err(text)
 }
 
 #[tauri::command]
-pub async fn engrave(score: Arrangement) -> Answer<String> {
-    musicxml::export(&score).map_err(text)
+pub async fn engrave(score: Arrangement, view: View) -> Answer<Engraving> {
+    musicxml::export(&score, &view).map_err(text)
+}
+
+#[derive(Serialize)]
+pub struct Amended {
+    patches: Vec<Patch>,
+    score: Arrangement,
+}
+
+/// Retient les corrections qui mènent de la partition actuelle à `notes`, et rend la
+/// partition ainsi corrigée.
+#[tauri::command]
+pub async fn amend(
+    state: State<'_, AppState>,
+    options: Options,
+    mut patches: Vec<Patch>,
+    mut notes: Vec<Note>,
+) -> Answer<Amended> {
+    let inner = state.lock();
+    let session = inner.session.as_ref().ok_or("Aucun morceau ouvert.")?;
+    let analysis = &session.project.analysis;
+    notes.retain(|n| n.duration > 0 && (0..=127).contains(&n.pitch) && n.start < 1 << 24);
+    let before = arrange::arrange(analysis, &options, &patches).map_err(text)?;
+    patch::append(&mut patches, patch::diff(&before, &notes, options.follow));
+    let score = arrange::arrange(analysis, &options, &patches).map_err(text)?;
+    Ok(Amended { patches, score })
+}
+
+/// Transposition commune à plusieurs pupitres.
+#[tauri::command]
+pub async fn common_shift(state: State<'_, AppState>, parts: Vec<Options>) -> Answer<i32> {
+    let inner = state.lock();
+    let session = inner.session.as_ref().ok_or("Aucun morceau ouvert.")?;
+    arrange::common_shift(&session.project.analysis, &parts).map_err(text)
 }
 
 #[derive(Deserialize)]
@@ -262,7 +378,7 @@ pub async fn save_project(
     app: AppHandle,
     title: String,
     artist: String,
-    scores: BTreeMap<String, Arrangement>,
+    patches: Vec<Patch>,
     settings: serde_json::Value,
     choose: bool,
 ) -> Answer<bool> {
@@ -291,9 +407,12 @@ pub async fn save_project(
     let session = inner.session.as_mut().ok_or("Aucun morceau ouvert.")?;
     session.project.analysis.title = title;
     session.project.analysis.artist = artist;
-    session.project.scores = scores;
+    session.project.patches = patches;
     session.project.settings = settings;
-    session.project.save(&path).map_err(text)?;
+    session
+        .project
+        .save(&path, session.audio.as_ref())
+        .map_err(text)?;
     session.path = Some(path);
     Ok(true)
 }
@@ -303,6 +422,7 @@ pub async fn save_project(
 pub enum Format {
     PdfA4,
     PdfA5,
+    PdfLyre,
     MusicXml,
     Midi,
 }
@@ -312,11 +432,12 @@ pub enum Format {
 pub async fn export_score(
     app: AppHandle,
     score: Arrangement,
+    view: View,
     format: Format,
     pages: Vec<String>,
 ) -> Answer<Option<String>> {
     let (label, extension) = match format {
-        Format::PdfA4 | Format::PdfA5 => ("PDF", "pdf"),
+        Format::PdfA4 | Format::PdfA5 | Format::PdfLyre => ("PDF", "pdf"),
         Format::MusicXml => ("MusicXML", "musicxml"),
         Format::Midi => ("MIDI", "mid"),
     };
@@ -335,13 +456,59 @@ pub async fn export_score(
         let data = match format {
             Format::PdfA4 => pdf::export(&pages, Paper::A4, &score.title),
             Format::PdfA5 => pdf::export(&pages, Paper::A5, &score.title),
-            Format::MusicXml => musicxml::export(&score).map(String::into_bytes),
+            Format::PdfLyre => pdf::export(&pages, Paper::Lyre, &score.title),
+            Format::MusicXml => musicxml::export(&score, &view).map(|e| e.xml.into_bytes()),
             Format::Midi => midi::export(&score),
         }?;
         write_atomic(&path, &data)?;
         Ok(Some(
             path.file_name()
                 .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        ))
+    })
+    .await?
+    .map_err(text)
+}
+
+#[derive(Deserialize)]
+pub struct Part {
+    score: Arrangement,
+    pages: Vec<String>,
+}
+
+/// Écrit un PDF par pupitre dans un dossier choisi. Rend le nom de ce dossier.
+#[tauri::command]
+pub async fn export_parts(
+    app: AppHandle,
+    parts: Vec<Part>,
+    paper: Paper,
+) -> Answer<Option<String>> {
+    blocking(move || {
+        let choice = app
+            .dialog()
+            .file()
+            .set_title("Dossier des partitions")
+            .blocking_pick_folder();
+        let Some(folder) = local(choice) else {
+            return Ok(None);
+        };
+        for part in &parts {
+            let score = &part.score;
+            let name = safe_name(&format!(
+                "{} - {} - {}",
+                score.title,
+                instrument::find(&score.instrument)?.name,
+                score.level.name()
+            ));
+            let data = pdf::export(&part.pages, paper, &score.title)?;
+            write_atomic(&folder.join(name + ".pdf"), &data)?;
+        }
+        Ok(Some(
+            folder
+                .file_name()
+                .unwrap_or(folder.as_os_str())
                 .to_string_lossy()
                 .into_owned(),
         ))
@@ -415,7 +582,7 @@ mod tests {
 
     #[test]
     fn formats_et_pistes_lisibles_par_l_interface() {
-        for f in ["pdfA4", "pdfA5", "musicXml", "midi"] {
+        for f in ["pdfA4", "pdfA5", "pdfLyre", "musicXml", "midi"] {
             serde_json::from_str::<Format>(&format!("\"{f}\"")).unwrap();
         }
         for t in ["mix", "voice"] {

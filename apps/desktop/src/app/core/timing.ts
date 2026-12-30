@@ -1,8 +1,9 @@
-import { BEAT, Note, Score } from './model';
+import { Note, Score, beatTicks } from './model';
 
 /** Instant d'une position de la partition, en secondes dans l'enregistrement. */
-export function seconds(beats: readonly number[], tick: number): number {
-  const position = tick / BEAT;
+export function seconds(score: Pick<Score, 'beats' | 'compound'>, tick: number): number {
+  const { beats } = score;
+  const position = tick / beatTicks(score);
   const last = beats.length - 1;
   if (last < 1) {
     return 0;
@@ -26,8 +27,8 @@ export interface TimedNote {
 export function timeline(score: Score, transposition: number): TimedNote[] {
   return score.notes.map((note: Note) => ({
     id: note.id,
-    from: seconds(score.beats, note.start),
-    to: seconds(score.beats, note.start + note.duration),
+    from: seconds(score, note.start),
+    to: seconds(score, note.start + note.duration),
     pitch: note.pitch - transposition,
     legato: note.slur,
   }));

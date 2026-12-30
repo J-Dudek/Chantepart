@@ -4,14 +4,20 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Bootstrap,
+  Engraving,
   ExportFormat,
+  MicLevel,
   ModelInfo,
+  Note,
+  Paper,
+  Patch,
   Picked,
   Progress,
   Score,
   Session,
   Settings,
   Track,
+  View,
 } from './model';
 
 /** Seul point de contact avec le moteur. */
@@ -41,12 +47,37 @@ export class Backend {
     return invoke('cancel');
   }
 
-  arrange(options: Settings): Promise<Score> {
-    return invoke('arrange', { options });
+  arrange(options: Settings, patches: readonly Patch[]): Promise<Score> {
+    return invoke('arrange', { options, patches });
   }
 
-  engrave(score: Score): Promise<string> {
-    return invoke('engrave', { score });
+  /** Corrige la partition : `notes` remplace ce que donnent `options` et `patches`. */
+  amend(
+    options: Settings,
+    patches: readonly Patch[],
+    notes: readonly Note[],
+  ): Promise<{ patches: Patch[]; score: Score }> {
+    return invoke('amend', { options, patches, notes });
+  }
+
+  engrave(score: Score, view: View): Promise<Engraving> {
+    return invoke('engrave', { score, view });
+  }
+
+  commonShift(parts: Settings[]): Promise<number> {
+    return invoke('common_shift', { parts });
+  }
+
+  findLyrics(): Promise<number> {
+    return invoke('find_lyrics');
+  }
+
+  startRecording(): Promise<void> {
+    return invoke('record_start');
+  }
+
+  stopRecording(keep: boolean): Promise<Picked | null> {
+    return invoke('record_stop', { keep });
   }
 
   async audio(track: Track): Promise<Int16Array> {
@@ -56,15 +87,24 @@ export class Backend {
   saveProject(project: {
     title: string;
     artist: string;
-    scores: Record<string, Score>;
+    patches: readonly Patch[];
     settings: Settings;
     choose: boolean;
   }): Promise<boolean> {
     return invoke('save_project', project);
   }
 
-  exportScore(score: Score, format: ExportFormat, pages: string[]): Promise<string | null> {
-    return invoke('export_score', { score, format, pages });
+  exportScore(score: Score, view: View, format: ExportFormat, pages: string[]): Promise<string | null> {
+    return invoke('export_score', { score, view, format, pages });
+  }
+
+  /** Un PDF par pupitre, dans un dossier choisi. */
+  exportParts(parts: { score: Score; pages: string[] }[], paper: Paper): Promise<string | null> {
+    return invoke('export_parts', { parts, paper });
+  }
+
+  onLevel(handler: (level: MicLevel) => void): Promise<unknown> {
+    return listen<MicLevel>('level', (event) => handler(event.payload));
   }
 
   onProgress(handler: (progress: Progress) => void): Promise<unknown> {

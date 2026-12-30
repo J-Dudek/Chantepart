@@ -19,10 +19,10 @@ declare global {
 /** Remplace le moteur Rust par des réponses enregistrées. */
 export async function fakeEngine(
   page: Page,
-  options: { missing?: boolean; hold?: boolean; rap?: boolean } = {},
+  options: { missing?: boolean; hold?: boolean; rap?: boolean; loop?: boolean } = {},
 ) {
   await page.addInitScript(
-    ({ data, missing, hold, rap }) => {
+    ({ data, missing, hold, rap, loop }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
       const models = [
@@ -36,19 +36,36 @@ export async function fakeEngine(
         },
       ];
       let cancelled: ((reason: string) => void) | undefined;
+      const score = { ...data.score, loopTicks: loop ? 192 : null };
+      // Une fausse correction retient simplement toutes les notes.
+      const arrange = (o: Record<string, unknown>, patches: { notes: unknown }[]) => ({
+        ...score,
+        instrument: o['instrument'],
+        level: o['level'],
+        notes: patches.at(-1)?.notes ?? score.notes,
+      });
       window.calls = [];
       window.fire = (event, payload) =>
         listeners.get(event)?.forEach((id) => handlers.get(id)?.({ event, id, payload }));
 
       const answers: Record<
         string,
-        (args: { options: Record<string, unknown>; event: string; handler: number }) => unknown
+        (args: {
+          options: Record<string, unknown>;
+          patches: { notes: unknown }[];
+          notes: unknown[];
+          keep: boolean;
+          event: string;
+          handler: number;
+        }) => unknown
       > = {
         bootstrap: () => ({
           version: '0.0.0',
           instruments: data.instruments,
           missing: missing ? models : [],
           picked: null,
+          lyrics: { ...models[0]!, name: 'Modèle P', size: 4.9e8 },
+          hasLyrics: false,
         }),
         install_models: () => [],
         pick_file: () => ({ name: 'clair.mp3', kind: 'audio' }),
@@ -64,13 +81,23 @@ export async function fakeEngine(
                 hasVoice: true,
                 hasLead: true,
                 saved: false,
-                scores: {},
+                words: 0,
+                patches: [],
                 settings: null,
                 listenRate: 32000,
               },
         cancel: () => cancelled?.('Opération annulée.'),
-        arrange: ({ options: o }) => ({ ...data.score, instrument: o['instrument'], level: o['level'] }),
-        engrave: () => data.xml,
+        arrange: ({ options: o, patches }) => arrange(o, patches),
+        amend: ({ options: o, patches, notes }) => {
+          const next = [...patches, { notes }];
+          return { patches: next, score: arrange(o, next) };
+        },
+        engrave: () => data.engraving,
+        common_shift: () => 2,
+        export_parts: () => 'Fanfare',
+        find_lyrics: () => 12,
+        record_start: () => undefined,
+        record_stop: ({ keep }) => (keep ? { name: 'Enregistrement 1.wav', kind: 'audio' } : null),
         audio: () => new ArrayBuffer(64000),
         save_project: () => true,
         export_score: () => 'Au clair de la lune.pdf',
@@ -100,6 +127,7 @@ export async function fakeEngine(
       missing: options.missing ?? false,
       hold: options.hold ?? false,
       rap: options.rap ?? false,
+      loop: options.loop ?? false,
     },
   );
   await page.goto('/');
@@ -109,7 +137,7 @@ export const calls = (page: Page, command: string): Promise<Call[]> =>
   page.evaluate((name) => window.calls.filter((c) => c.command === name), command);
 
 /** Ouvre un morceau et attend la partition. */
-export async function openSong(page: Page, options: { rap?: boolean } = {}) {
+export async function openSong(page: Page, options: { rap?: boolean; loop?: boolean } = {}) {
   await fakeEngine(page, options);
   await page.getByRole('button', { name: 'Choisir un fichier' }).click();
   await page.getByRole('button', { name: /morceau complet/ }).click();

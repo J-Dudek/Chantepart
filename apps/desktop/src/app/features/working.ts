@@ -15,7 +15,7 @@ const ANALYSIS: readonly { id: Stage; name: string }[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main>
-      <h1>{{ downloading() ? 'Téléchargement des modèles' : 'Analyse en cours' }}</h1>
+      <h1>{{ title() }}</h1>
       @if (store.progress(); as progress) {
         <div
           class="j6n-progress j6n-progress--lg"
@@ -60,6 +60,11 @@ const ANALYSIS: readonly { id: Stage; name: string }[] = [
     .j6n-progress {
       width: 100%;
     }
+    /* Le reflet animé prenait, sans carte graphique, le processeur dont l'analyse a besoin. */
+    .j6n-progress:not(.j6n-progress--indeterminate) .j6n-progress__bar,
+    .j6n-progress:not(.j6n-progress--indeterminate) .j6n-progress__bar::after {
+      animation: none;
+    }
     .line {
       display: flex;
       justify-content: space-between;
@@ -69,10 +74,21 @@ const ANALYSIS: readonly { id: Stage; name: string }[] = [
 })
 export class Working {
   protected readonly store = inject(Store);
-  protected readonly downloading = computed(() => this.store.progress()?.stage === 'download');
+  protected readonly title = computed(() => {
+    const stage = this.store.progress()?.stage;
+    return stage === 'download'
+      ? 'Téléchargement des modèles'
+      : stage === 'lyrics'
+        ? 'Recherche des paroles'
+        : 'Analyse en cours';
+  });
   protected readonly percent = computed(() => Math.floor((this.store.progress()?.ratio ?? 0) * 100));
   protected readonly label = computed(() => {
-    const index = ANALYSIS.findIndex((s) => s.id === this.store.progress()?.stage);
+    const stage = this.store.progress()?.stage;
+    if (stage === 'lyrics') {
+      return 'Écoute de la voix';
+    }
+    const index = ANALYSIS.findIndex((s) => s.id === stage);
     return index < 0
       ? 'Téléchargement'
       : `Étape ${index + 1} sur ${ANALYSIS.length} : ${ANALYSIS[index]!.name}`;

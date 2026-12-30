@@ -2,6 +2,7 @@
 
 mod commands;
 mod paths;
+mod recorder;
 mod state;
 
 use tauri::{DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -72,6 +73,12 @@ fn main() {
             commands::audio,
             commands::save_project,
             commands::export_score,
+            commands::amend,
+            commands::common_shift,
+            commands::export_parts,
+            commands::find_lyrics,
+            commands::record_start,
+            commands::record_stop,
         ])
         .run(tauri::generate_context!())
         .expect("démarrage de Chantepart");

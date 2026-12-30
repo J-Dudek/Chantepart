@@ -2,16 +2,22 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Backend } from './backend';
 import {
   Bootstrap,
+  Engraving,
   ExportFormat,
   Instrument,
+  MicLevel,
   ModelInfo,
   Note,
+  Paper,
+  Patch,
   Picked,
   Progress,
   Score,
   Session,
   Settings,
+  View,
 } from './model';
+import { between, twins } from './edit';
 import { Engraver } from './engraver';
 import { Player } from './player';
 
@@ -31,7 +37,8 @@ export const DEFAULTS: Settings = {
   octave: 0,
   spoken: 'rhythm',
   follow: 'voice',
-  rhythm: { tempo: null, meter: null, downbeatShift: 0 },
+  rhythm: { tempo: null, meter: null, downbeatShift: 0, compound: null },
+  view: { chords: 'none', repeats: false, lyrics: true },
 };
 
 const HISTORY = 200;
@@ -61,23 +68,52 @@ export class Store {
   readonly session = signal<Session | null>(null);
   readonly settings = signal<Settings>(DEFAULTS);
   readonly score = signal<Score | null>(null);
-  readonly xml = signal('');
-  readonly selected = signal<number | null>(null);
+  readonly engraving = signal<Engraving>({ xml: '', passes: {} });
+  /** Notes choisies ; la dernière touchée est `cursor`. */
+  readonly selection = signal<readonly number[]>([]);
+  readonly cursor = signal<number | null>(null);
+  private anchor: number | null = null;
+  /** Corriger d'un coup toutes les boucles du morceau. */
+  readonly everyLoop = signal(false);
   readonly dirty = signal(false);
   readonly busy = signal(false);
 
-  private readonly past = signal<Note[][]>([]);
-  private readonly future = signal<Note[][]>([]);
+  /** Corrections, dans l'ordre. Elles survivent aux changements d'instrument ou de rythme. */
+  readonly patches = signal<readonly Patch[]>([]);
+  private readonly past = signal<(readonly Patch[])[]>([]);
+  private readonly future = signal<(readonly Patch[])[]>([]);
   readonly canUndo = computed(() => this.past().length > 0);
   readonly canRedo = computed(() => this.future().length > 0);
 
   readonly instrument = computed(() => this.instruments().find((i) => i.id === this.settings().instrument));
-  readonly selectedNote = computed(() => this.score()?.notes.find((n) => n.id === this.selected()));
+  readonly selectedNotes = computed(() => {
+    const ids = new Set(this.selection());
+    return this.score()?.notes.filter((n) => ids.has(n.id)) ?? [];
+  });
+  /** Notes que touchera une correction : la sélection et ses copies. */
+  readonly targets = computed<readonly number[]>(() => {
+    const [score, ids, { passes }] = [this.score(), this.selection(), this.engraving()];
+    if (!score || !ids.length) {
+      return [];
+    }
+    const written = (id: number) => passes[id] ?? id;
+    const chosen = new Set(ids.map(written));
+    const all = score.notes.map((n) => n.id).filter((id) => chosen.has(written(id)));
+    return this.everyLoop() && score.loopTicks ? twins(score.notes, all, score.loopTicks) : all;
+  });
 
-  /** Partitions corrigées à la main, par « instrument/niveau ». */
-  private edited: Record<string, Score> = {};
+  /** Modèle des paroles, à télécharger à la première demande. */
+  private lyrics: { model: ModelInfo; ready: boolean } | null = null;
+  /** Prise au micro en cours. */
+  readonly recording = signal<MicLevel | null>(null);
+  readonly choosingParts = signal(false);
+
+  /** Les corrections se suivent : chacune part du résultat de la précédente. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Réglages de la partition affichée. */
+  private shown: Settings = DEFAULTS;
   private turn = 0;
-  private engraving = 0;
+  private engravings = 0;
 
   async start(): Promise<void> {
     try {
@@ -85,9 +121,11 @@ export class Store {
       this.version.set(boot.version);
       this.instruments.set(boot.instruments);
       this.missing.set(boot.missing);
+      this.lyrics = { model: boot.lyrics, ready: boot.hasLyrics };
       await Promise.all([
         this.backend.onProgress((p) => this.progress.set(p)),
         this.backend.onDrag((over) => this.dragging.set(over && this.phase() !== 'working')),
+        this.backend.onLevel((level) => this.recording.update((r) => r && level)),
         this.backend.onDropped((p) => void this.choose(p)),
         this.backend.onClose(() => this.mayClose()),
       ]);
@@ -137,7 +175,7 @@ export class Store {
 
   /** Un projet s'ouvre aussitôt ; un morceau attend le choix du type d'analyse. */
   async choose(picked: Picked): Promise<void> {
-    if (this.phase() === 'working' || this.phase() === 'loading') {
+    if (this.phase() === 'working' || this.phase() === 'loading' || this.recording()) {
       return;
     }
     if (picked.kind === 'unsupported') {
@@ -159,13 +197,45 @@ export class Store {
     }
   }
 
+  // --- Micro ---------------------------------------------------------------
+
+  async record(): Promise<void> {
+    if (this.missing().length || !(await this.leaveSession())) {
+      return;
+    }
+    this.error.set('');
+    this.recording.set({ seconds: 0, peak: 0 });
+    try {
+      await this.backend.startRecording();
+    } catch (error) {
+      this.recording.set(null);
+      this.error.set(message(error));
+    }
+  }
+
+  async stopRecording(keep: boolean): Promise<void> {
+    this.recording.set(null);
+    try {
+      const picked = await this.backend.stopRecording(keep);
+      if (picked) {
+        this.picked.set(picked);
+        await this.open(true);
+      }
+    } catch (error) {
+      this.error.set(message(error));
+    }
+  }
+
   async open(solo: boolean): Promise<void> {
     await this.work('home', async () => {
       const session = await this.backend.openPicked(solo);
       this.player.reset();
       this.picked.set(null);
       this.session.set(session);
-      this.edited = { ...session.scores };
+      this.patches.set(session.patches);
+      this.past.set([]);
+      this.future.set([]);
+      this.everyLoop.set(false);
       const saved = session.settings ?? {};
       this.settings.set({
         ...DEFAULTS,
@@ -175,9 +245,11 @@ export class Store {
         follow: session.hasVoice ? 'voice' : 'instruments',
         ...saved,
         rhythm: { ...DEFAULTS.rhythm, ...saved.rhythm },
+        view: { ...DEFAULTS.view, ...saved.view },
       });
       this.score.set(null);
-      this.xml.set('');
+      this.engraving.set({ xml: '', passes: {} });
+      this.select(null);
       await this.load();
       this.dirty.set(!session.saved);
       this.phase.set('editor');
@@ -215,36 +287,19 @@ export class Store {
 
   // --- Partition -----------------------------------------------------------
 
-  /** Change d'instrument ou de niveau. Les corrections de chacun sont conservées. */
-  async show(patch: Pick<Partial<Settings>, 'instrument' | 'level'>): Promise<void> {
-    await this.apply({ ...this.settings(), ...patch });
-  }
-
-  /** Change un réglage qui réécrit la partition, et donc efface les corrections. */
-  async rewrite(patch: Partial<Settings>): Promise<void> {
-    const count = Object.keys(this.edited).length;
-    if (count) {
-      const go = await this.ask({
-        title: 'Réécrire la partition ?',
-        text:
-          count > 1
-            ? `Ce réglage efface vos corrections sur ${count} partitions.`
-            : 'Ce réglage efface vos corrections de notes.',
-        accept: 'Réécrire',
-      });
-      if (!go) {
-        // Rétablit l'affichage des champs déjà modifiés.
-        this.settings.set({ ...this.settings() });
-        return;
-      }
-    }
-    const kept = this.edited;
-    this.edited = {};
+  /** Change un réglage. Les corrections sont reportées sur la nouvelle partition. */
+  async change(patch: Partial<Settings>): Promise<void> {
     if (await this.apply({ ...this.settings(), ...patch })) {
       this.dirty.set(true);
-    } else {
-      this.edited = kept;
     }
+  }
+
+  /** Change l'affichage, sans toucher aux notes. */
+  async view(patch: Partial<View>): Promise<void> {
+    const settings = this.settings();
+    this.settings.set({ ...settings, view: { ...settings.view, ...patch } });
+    this.dirty.set(true);
+    await this.draw();
   }
 
   private async apply(settings: Settings): Promise<boolean> {
@@ -262,83 +317,154 @@ export class Store {
 
   private async load(): Promise<void> {
     const turn = ++this.turn;
+    const settings = this.settings();
     this.player.stop();
-    const known = this.edited[this.key()];
-    const score = known ?? (await this.backend.arrange(this.settings()));
-    if (turn !== this.turn) {
-      return;
-    }
+    await this.enqueue(async () => {
+      // Un autre réglage a pu suivre entre-temps.
+      if (turn !== this.turn) {
+        return;
+      }
+      const score = await this.backend.arrange(settings, this.patches());
+      this.shown = settings;
+      await this.present(score, this.starts(this.selection()));
+    });
+  }
+
+  /** Affiche une partition venue du moteur, en gardant la sélection aux mêmes endroits. */
+  private async present(score: Score, starts: readonly number[]): Promise<void> {
     const session = this.session();
-    this.past.set([]);
-    this.future.set([]);
-    this.selected.set(null);
-    await this.present({
+    const wanted = new Set(starts);
+    const kept = score.notes.filter((n) => wanted.has(n.start)).map((n) => n.id);
+    this.score.set({
       ...score,
       title: session?.title ?? score.title,
       artist: session?.artist ?? score.artist,
     });
+    this.selection.set(kept);
+    this.cursor.set(kept.at(-1) ?? null);
+    this.anchor = kept[0] ?? null;
+    await this.draw();
   }
 
-  private key(): string {
-    const { instrument, level } = this.settings();
-    return `${instrument}/${level}`;
-  }
-
-  private async present(score: Score): Promise<void> {
-    const engraving = ++this.engraving;
-    this.score.set(score);
-    const xml = await this.backend.engrave(score);
-    if (engraving === this.engraving) {
-      this.xml.set(xml);
-    }
-  }
-
-  /** Applique une correction de notes. */
-  async edit(change: (notes: readonly Note[]) => Note[]): Promise<void> {
+  private async draw(): Promise<void> {
     const score = this.score();
     if (!score) {
       return;
     }
-    const notes = change(score.notes);
-    if (JSON.stringify(notes) === JSON.stringify(score.notes)) {
-      return;
-    }
-    this.past.update((p) => [...p.slice(-HISTORY), score.notes]);
-    this.future.set([]);
-    await this.replace(notes);
-  }
-
-  async undo(): Promise<void> {
-    await this.travel(this.past, this.future);
-  }
-
-  async redo(): Promise<void> {
-    await this.travel(this.future, this.past);
-  }
-
-  private async travel(from: typeof this.past, to: typeof this.past): Promise<void> {
-    const score = this.score();
-    const notes = from().at(-1);
-    if (!score || !notes) {
-      return;
-    }
-    from.update((list) => list.slice(0, -1));
-    to.update((list) => [...list, score.notes]);
-    await this.replace(notes);
-  }
-
-  private async replace(notes: Note[]): Promise<void> {
-    const score = { ...this.score()!, notes };
-    this.edited[this.key()] = score;
-    this.dirty.set(true);
-    if (!notes.some((n) => n.id === this.selected())) {
-      this.selected.set(null);
-    }
+    const turn = ++this.engravings;
     try {
-      await this.present(score);
+      const engraving = await this.backend.engrave(score, this.settings().view);
+      if (turn === this.engravings) {
+        this.engraving.set(engraving);
+      }
     } catch (error) {
       this.error.set(message(error));
     }
+  }
+
+  private starts(ids: readonly number[], notes = this.score()?.notes ?? []): number[] {
+    const wanted = new Set(ids);
+    return notes.filter((n) => wanted.has(n.id)).map((n) => n.start);
+  }
+
+  // --- Sélection -----------------------------------------------------------
+
+  select(id: number | null, mode: 'one' | 'range' | 'toggle' = 'one'): void {
+    const notes = this.score()?.notes ?? [];
+    if (id === null) {
+      this.selection.set([]);
+      this.anchor = null;
+    } else if (mode === 'range' && this.anchor !== null) {
+      this.selection.set(between(notes, this.anchor, id));
+    } else if (mode === 'toggle') {
+      this.selection.update((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
+      this.anchor = id;
+    } else {
+      this.selection.set([id]);
+      this.anchor = id;
+    }
+    this.cursor.set(id);
+  }
+
+  selectAll(): void {
+    const ids = this.score()?.notes.map((n) => n.id) ?? [];
+    this.selection.set(ids);
+    this.anchor = ids[0] ?? null;
+    this.cursor.set(ids[0] ?? null);
+  }
+
+  // --- Corrections ---------------------------------------------------------
+
+  /**
+   * Applique une correction aux notes visées. `change` rend les nouvelles notes et, s'il
+   * le faut, celles à choisir ensuite.
+   */
+  edit(
+    change: (notes: readonly Note[], ids: readonly number[]) => { notes: Note[]; select?: readonly number[] },
+  ): Promise<void> {
+    return this.correct(async () => {
+      const score = this.score();
+      if (!score) {
+        return;
+      }
+      const { notes, select } = change(score.notes, this.targets());
+      if (JSON.stringify(notes) === JSON.stringify(score.notes)) {
+        return;
+      }
+      const before = this.patches();
+      const { patches, score: next } = await this.backend.amend(this.shown, before, notes);
+      this.past.update((p) => [...p.slice(-HISTORY), before]);
+      this.future.set([]);
+      this.patches.set(patches);
+      this.dirty.set(true);
+      await this.present(next, this.starts(select ?? this.selection(), notes));
+    });
+  }
+
+  undo(): Promise<void> {
+    return this.travel(this.past, this.future);
+  }
+
+  redo(): Promise<void> {
+    return this.travel(this.future, this.past);
+  }
+
+  /** Revient à la partition d'origine. `undo` rétablit les corrections. */
+  clearPatches(): Promise<void> {
+    return this.correct(async () => {
+      this.past.update((p) => [...p, this.patches()]);
+      this.future.set([]);
+      await this.restore([]);
+    });
+  }
+
+  private travel(from: typeof this.past, to: typeof this.past): Promise<void> {
+    return this.correct(async () => {
+      const patches = from().at(-1);
+      if (!patches) {
+        return;
+      }
+      from.update((list) => list.slice(0, -1));
+      to.update((list) => [...list, this.patches()]);
+      await this.restore(patches);
+    });
+  }
+
+  private async restore(patches: readonly Patch[]): Promise<void> {
+    this.patches.set(patches);
+    this.dirty.set(true);
+    const starts = this.starts(this.selection());
+    await this.present(await this.backend.arrange(this.shown, patches), starts);
+  }
+
+  private correct(task: () => Promise<void>): Promise<void> {
+    return this.enqueue(task).catch((error: unknown) => this.error.set(message(error)));
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const done = this.queue.then(task);
+    this.queue = done.catch(() => undefined);
+    return done;
   }
 
   async rename(patch: { title?: string; artist?: string }): Promise<void> {
@@ -349,7 +475,39 @@ export class Store {
     }
     this.session.set({ ...session, ...patch });
     this.dirty.set(true);
-    await this.present({ ...score, ...patch });
+    this.score.set({ ...score, ...patch });
+    await this.draw();
+  }
+
+  // --- Paroles -------------------------------------------------------------
+
+  async findLyrics(): Promise<void> {
+    const { lyrics } = this;
+    const session = this.session();
+    if (!lyrics || !session) {
+      return;
+    }
+    if (!lyrics.ready) {
+      const go = await this.ask({
+        title: 'Télécharger la reconnaissance des paroles ?',
+        text:
+          `Le modèle ${lyrics.model.name} pèse ${Math.round(lyrics.model.size / 1e6)} Mo ` +
+          `(licence ${lyrics.model.licence}). Il s’installe une seule fois, puis tout se passe sur votre ordinateur.`,
+        accept: 'Télécharger',
+      });
+      if (!go) {
+        return;
+      }
+    }
+    await this.work('editor', async () => {
+      const words = await this.backend.findLyrics();
+      lyrics.ready = true;
+      this.session.set({ ...session, words });
+      this.dirty.set(true);
+      await this.load();
+      this.info.set(words ? '' : 'Aucune parole n’a été reconnue.');
+      this.phase.set('editor');
+    });
   }
 
   // --- Fichiers ------------------------------------------------------------
@@ -361,9 +519,10 @@ export class Store {
     }
     await this.quietly(async () => {
       const { title, artist } = session;
-      const scores = this.edited;
+      await this.queue;
+      const patches = this.patches();
       const settings = this.settings();
-      if (await this.backend.saveProject({ title, artist, scores, settings, choose })) {
+      if (await this.backend.saveProject({ title, artist, patches, settings, choose })) {
         this.dirty.set(false);
         this.info.set('Projet enregistré.');
       }
@@ -376,11 +535,41 @@ export class Store {
       return;
     }
     await this.quietly(async () => {
-      const paper = format === 'pdfA4' ? 'A4' : format === 'pdfA5' ? 'A5' : null;
-      const pages = paper ? await this.engraver.paper(await this.backend.engrave(score), paper) : [];
-      const name = await this.backend.exportScore(score, format, pages);
+      const { view } = this.settings();
+      const papers: Partial<Record<ExportFormat, Paper>> = { pdfA4: 'A4', pdfA5: 'A5', pdfLyre: 'Lyre' };
+      const paper = papers[format];
+      const pages = paper
+        ? await this.engraver.paper((await this.backend.engrave(score, view)).xml, paper)
+        : [];
+      const name = await this.backend.exportScore(score, view, format, pages);
       if (name) {
         this.info.set(`« ${name} » est prêt.`);
+      }
+    });
+  }
+
+  /** Exporte un PDF par instrument, tous dans la même tonalité. */
+  async exportParts(instruments: string[], level: Settings['level'], paper: Paper): Promise<void> {
+    const session = this.session();
+    if (!session || !instruments.length) {
+      return;
+    }
+    await this.quietly(async () => {
+      const settings = { ...this.settings(), ensemble: instruments };
+      this.settings.set(settings);
+      const wanted = instruments.map((instrument) => ({ ...settings, instrument, level }));
+      const shift = settings.keepKey ? 0 : await this.backend.commonShift(wanted);
+      const parts = [];
+      for (const options of wanted) {
+        const score = await this.backend.arrange({ ...options, shift }, this.patches());
+        Object.assign(score, { title: session.title, artist: session.artist });
+        const { xml } = await this.backend.engrave(score, settings.view);
+        parts.push({ score, pages: await this.engraver.paper(xml, paper) });
+      }
+      const folder = await this.backend.exportParts(parts, paper);
+      if (folder) {
+        this.choosingParts.set(false);
+        this.info.set(`${parts.length} partitions sont prêtes dans « ${folder} ».`);
       }
     });
   }
@@ -398,6 +587,9 @@ export class Store {
   }
 
   private mayClose(): boolean {
+    if (this.recording()) {
+      void this.stopRecording(false);
+    }
     if (!this.dirty()) {
       return true;
     }

@@ -8,7 +8,7 @@ n'est envoyé sur Internet.
 
 ## Ce que fait l'application
 
-- **Entrée** : MP3, WAV, FLAC, OGG, M4A ou AIFF, 15 minutes au plus.
+- **Entrée** : MP3, WAV, FLAC, OGG, M4A ou AIFF, 15 minutes au plus, ou un chant pris au micro.
 - **18 instruments** : clarinettes, flûtes, hautbois, basson, saxophones, trompette, cor, trombone,
   euphonium, tuba, violon, alto, violoncelle. La transposition, la clé et la tessiture sont gérées.
 - **3 niveaux**
@@ -19,10 +19,21 @@ n'est envoyé sur Internet.
   | Armure | 1 altération (2 pour les cordes) | 3 altérations | celle du morceau |
   | Tessiture | réduite | courante | étendue |
 
-- **Correction** : cliquez sur une note pour changer sa hauteur, sa durée, la lier, l'effacer. Tempo,
-  mesure et premier temps se règlent aussi.
+- **Correction** : changez la hauteur, la durée ou la place d'une note, ou de plusieurs à la fois (Maj+clic).
+  Vos corrections suivent le morceau : elles restent quand vous changez d'instrument, de niveau, de tempo ou
+  de mesure.
+- **Morceaux en boucle** : une correction peut valoir pour toutes les boucles identiques, et un passage mis au
+  propre se recopie sur celles qui lui ressemblent.
+- **Mesures** : 2/4, 3/4, 4/4, 6/8, 9/8 et 12/8, trouvées automatiquement ou imposées.
+- **En plus des notes** : accords (dans le ton de l'instrument ou pour piano et guitare), barres de reprise,
+  paroles.
 - **Écoute** : la partition (à vitesse réduite si besoin), la voix isolée, le morceau, ou les deux ensemble.
-- **Export** : PDF A4 ou A5, MusicXML (MuseScore, Finale, Sibelius…) et MIDI.
+  La sélection peut tourner en boucle, pour travailler un passage.
+- **Export** : PDF A4, A5 ou carton de lyre (A5 couché, en gros), MusicXML (MuseScore, Finale, Sibelius…) et
+  MIDI. « Plusieurs pupitres » écrit d'un coup un PDF par instrument, tous dans la même tonalité ; chacun
+  reçoit la même mélodie, ce n'est pas une harmonisation.
+- **Projet** : le fichier `.chantepart` garde l'analyse, les corrections et le son (environ 2 Mo par minute). Le
+  partager revient donc à partager le morceau.
 
 La transcription automatique n'est pas parfaite : comptez quelques corrections. Une voix claire et un
 tempo stable donnent les meilleurs résultats ; les chœurs superposés, les moins bons.
@@ -34,6 +45,13 @@ une seule note, pour en jouer le rythme. Vous pouvez aussi les laisser en silenc
 que la voix : utile pour le rap et les morceaux instrumentaux. C'est moins précis, car plusieurs instruments
 jouent en même temps : des notes d'accompagnement peuvent s'y glisser.
 
+**Paroles.** Elles demandent un modèle de plus (490 Mo, 700 Mo une fois installé), proposé à la première
+demande. Il reconnaît 25 langues d'Europe, dont le français. Les mots et leur place sont à relire, surtout
+quand le chant est rapide : chaque syllabe se corrige sous sa note, avec un tiret final si le mot continue.
+
+**Accords.** Seuls les accords majeurs et mineurs sont reconnus. Ils viennent de l'accompagnement : une voix
+seule n'en donne pas.
+
 ## Installer
 
 - **Windows** : décompressez le `.zip` et lancez `Chantepart.exe`. Le programme n'est pas signé : Windows
@@ -41,7 +59,7 @@ jouent en même temps : des notes d'accompagnement peuvent s'y glisser.
   WebView2 est nécessaire ; il est déjà présent sur Windows 11 et sur les Windows 10 à jour.
 - **Linux** : rendez l'`.AppImage` exécutable et lancez-la.
 
-Prévoyez 8 Go de mémoire vive. Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ
+Prévoyez 4 Go de mémoire vive libre. Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ
 3 minutes d'analyse.
 
 Au premier lancement, l'application télécharge ses deux modèles d'analyse (112 Mo) et vérifie leur
@@ -56,6 +74,9 @@ même endroit. Sous Linux, créez ce dossier à côté de l'AppImage pour obteni
 |---|---|
 | ← → | note précédente, suivante |
 | ↑ ↓ (avec Maj) | un demi-ton (une octave) |
+| Maj+clic, Maj+← → | étendre la sélection |
+| Ctrl+clic, Ctrl+A | ajouter une note à la sélection, tout prendre |
+| Alt+← → | avancer, retarder d'une double croche |
 | Inser, Suppr | ajouter une note, la remplacer par un silence |
 | Ctrl+Z, Ctrl+Y | annuler, rétablir |
 | Espace | écouter, arrêter |
@@ -69,8 +90,11 @@ même endroit. Sous Linux, créez ce dossier à côté de l'AppImage pour obteni
 4. **Mélodie des instruments** par [Basic Pitch](https://github.com/spotify/basic-pitch), puis suivi de la
    ligne du dessus.
 5. **Rythme** : tempo, temps et mesures, d'après l'accompagnement.
-6. **Arrangement** : mise en mesure, tonalité, octave, simplification selon le niveau.
-7. **Gravure** par [Verovio](https://www.verovio.org).
+6. **Arrangement** : mise en mesure, tonalité, octave, simplification selon le niveau, puis corrections de
+   l'utilisateur, retenues en secondes et en sons réels.
+7. **Paroles**, sur demande, par
+   [Parakeet TDT](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
+8. **Gravure** par [Verovio](https://www.verovio.org).
 
 | Dossier | Contenu |
 |---|---|
@@ -87,8 +111,8 @@ une clarinette si♭). Les tests vérifient la cohérence du profil.
 
 ## Développer
 
-Il faut Rust 1.96 ou plus récent, Node 24 et, sous Linux, `libwebkit2gtk-4.1-dev`, `librsvg2-dev` et
-`patchelf`. Toutes les commandes se lancent depuis la racine du dépôt.
+Il faut Rust 1.96 ou plus récent, Node 24 et, sous Linux, `libwebkit2gtk-4.1-dev`, `librsvg2-dev`,
+`libasound2-dev` et `patchelf`. Toutes les commandes se lancent depuis la racine du dépôt.
 
 ```sh
 ./scripts/onnxruntime.sh linux      # ou windows : récupère et vérifie ONNX Runtime
