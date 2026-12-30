@@ -31,7 +31,14 @@ curl --fail --silent --show-error --location --proto '=https' --output "$work/$a
 (cd "$work" && echo "$sum  $archive" | sha256sum --check --quiet)
 case "$archive" in
   *.tgz) tar -xzf "$work/$archive" -C "$work" "$source" ;;
-  *.zip) unzip -q "$work/$archive" "$source" -d "$work" ;;
+  *.zip)
+    if command -v unzip >/dev/null; then
+      unzip -q "$work/$archive" "$source" -d "$work"
+    else
+      # Git Bash n'a pas unzip ; 7-Zip est présent sur les machines de la CI.
+      (cd "$work" && 7z x -bso0 "$archive" "$source")
+    fi
+    ;;
 esac
 mkdir -p "$lib"
 cp "$work/$source" "$lib/$target"

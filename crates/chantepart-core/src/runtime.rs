@@ -31,9 +31,10 @@ pub(crate) fn session(model: &Path) -> Result<Session> {
     let Some(Ok(environment)) = STATE.get() else {
         return Err(Error::Runtime("moteur non initialisé".into()));
     };
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+    // Tous les cœurs, en en gardant un peu pour l'interface sur les machines qui en ont assez.
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     Ok(Session::builder(environment)?
         .with_optimization_level(GraphOptimizationLevel::All)?
-        .with_intra_threads(threads)?
+        .with_intra_threads(cores - cores / 8)?
         .commit_from_file(model)?)
 }

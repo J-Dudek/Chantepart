@@ -101,6 +101,35 @@ jobs:
       - run: npm ci
         working-directory: apps/desktop
       - run: ./scripts/portable.sh ${{ matrix.nom }}
+      - name: Moteur et chaîne complète sous Windows
+        if: matrix.nom == 'windows'
+        env:
+          CHANTEPART_MODELS: ${{ runner.temp }}/modeles
+          ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/onnxruntime.dll
+        run: |
+          cargo run --release --locked -p chantepart-cli -- install
+          cargo test --release --locked --workspace -- --include-ignored
+      - name: Lancement de la version portable
+        if: matrix.nom == 'windows'
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item portable/*.zip) essai
+          $app = Start-Process essai/Chantepart/Chantepart.exe -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$PWD/capture.png")
+          if ($app.HasExited) { throw "L'application s'est fermée (code $($app.ExitCode))." }
+          if (-not (Test-Path essai/Chantepart/donnees-chantepart/navigateur)) { throw 'Données portables absentes.' }
+          Stop-Process $app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.nom == 'windows'
+        with:
+          name: capture-windows
+          path: capture.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chantepart-${{ matrix.nom }}
