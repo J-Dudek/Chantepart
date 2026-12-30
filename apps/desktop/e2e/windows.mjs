@@ -29,7 +29,7 @@ async function scenario() {
   const browser = await connect();
   const page = browser.contexts()[0].pages()[0];
   try {
-    await page.getByRole('button', { name: /chanson complète/ }).click({ timeout: 30_000 });
+    await page.getByRole('button', { name: /morceau complet/ }).click({ timeout: 30_000 });
     await page.locator('g.note').first().waitFor({ timeout: 300_000 });
     const notes = await page.locator('g.note').count();
     const error = await page.getByRole('alert').textContent();

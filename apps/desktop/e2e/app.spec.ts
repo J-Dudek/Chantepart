@@ -15,11 +15,11 @@ test('installe les modèles puis arrive à l’accueil', async ({ page }) => {
 test('montre la progression et permet d’annuler', async ({ page }) => {
   await fakeEngine(page, { hold: true });
   await page.getByRole('button', { name: 'Choisir un fichier' }).click();
-  await page.getByRole('button', { name: /chanson complète/ }).click();
+  await page.getByRole('button', { name: /morceau complet/ }).click();
   await page.evaluate(() => window.fire('progress', { stage: 'separate', ratio: 0.42 }));
   await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42');
   await page.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.getByRole('button', { name: /chanson complète/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /morceau complet/ })).toBeVisible();
   await expect(page.getByRole('alert')).toBeEmpty();
 });
 
@@ -91,6 +91,14 @@ test('propose d’écrire les passages rappés autrement', async ({ page }) => {
   await page.getByLabel('Passages parlés').selectOption({ label: 'En silence' });
   await expect.poll(async () => (await calls(page, 'arrange')).length).toBe(2);
   expect((await calls(page, 'arrange'))[1]!.args['options']).toMatchObject({ spoken: 'rest' });
+});
+
+test('suit les instruments à la place de la voix', async ({ page }) => {
+  await openSong(page, { rap: true });
+  await page.getByLabel('Mélodie suivie').selectOption({ label: 'Les instruments' });
+  await expect.poll(async () => (await calls(page, 'arrange')).length).toBe(2);
+  expect((await calls(page, 'arrange'))[1]!.args['options']).toMatchObject({ follow: 'instruments' });
+  await expect(page.getByLabel('Passages parlés')).toBeHidden();
 });
 
 test('exporte des pages gravées au bon format', async ({ page }) => {

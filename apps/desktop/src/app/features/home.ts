@@ -18,7 +18,7 @@ import { Store } from '../core/store';
           <p>Que contient ce fichier ?</p>
           <div class="choices">
             <button type="button" class="choice" (click)="store.open(false)">
-              <strong>Une chanson complète</strong>
+              <strong>Un morceau complet</strong>
               <span>La voix est d’abord séparée des instruments. Comptez quelques minutes.</span>
             </button>
             <button type="button" class="choice" (click)="store.open(true)">

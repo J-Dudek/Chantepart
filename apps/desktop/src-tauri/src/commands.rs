@@ -49,6 +49,8 @@ pub struct SessionView {
     has_audio: bool,
     /// Part de la voix parlée ou rappée (0 à 1).
     spoken: f32,
+    has_voice: bool,
+    has_lead: bool,
     saved: bool,
     scores: BTreeMap<String, Arrangement>,
     settings: serde_json::Value,
@@ -64,6 +66,8 @@ impl SessionView {
             duration: project.analysis.duration,
             has_audio: session.audio.is_some(),
             spoken: project.analysis.spoken_share(),
+            has_voice: !project.analysis.notes.is_empty(),
+            has_lead: !project.analysis.lead.is_empty(),
             saved: session.path.is_some(),
             scores: project.scores.clone(),
             settings: project.settings.clone(),

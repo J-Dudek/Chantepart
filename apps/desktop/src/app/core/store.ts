@@ -30,6 +30,7 @@ export const DEFAULTS: Settings = {
   keepKey: false,
   octave: 0,
   spoken: 'rhythm',
+  follow: 'voice',
   rhythm: { tempo: null, meter: null, downbeatShift: 0 },
 };
 
@@ -170,6 +171,8 @@ export class Store {
         ...DEFAULTS,
         instrument: this.settings().instrument,
         level: this.settings().level,
+        // Morceau instrumental : il n'y a que les instruments à suivre.
+        follow: session.hasVoice ? 'voice' : 'instruments',
         ...saved,
         rhythm: { ...DEFAULTS.rhythm, ...saved.rhythm },
       });

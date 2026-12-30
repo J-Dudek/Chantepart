@@ -111,14 +111,32 @@ pub fn detect(notes: &[RawNote], accompaniment: &[f32; 12], tuning: f32) -> Key 
     );
     for tonic in 0..12 {
         for (profile, minor) in [(&MAJOR, false), (&MINOR, true)] {
-            let score =
-                correlate(&melody, profile, tonic) + 0.7 * correlate(accompaniment, profile, tonic);
+            let score = correlate(&melody, profile, tonic)
+                + 0.7 * correlate(accompaniment, profile, tonic)
+                - 1.5 * foreign(&melody, tonic, minor);
             if score > best.0 {
                 best = (score, Key::from_tonic(tonic as i32, minor));
             }
         }
     }
     best.1
+}
+
+/// Part de la mélodie étrangère à la gamme.
+fn foreign(melody: &[f32; 12], tonic: usize, minor: bool) -> f32 {
+    // En mineur, la sensible (onzième demi-ton) fait partie du jeu.
+    let scale: &[usize] = if minor {
+        &[0, 2, 3, 5, 7, 8, 10, 11]
+    } else {
+        &[0, 2, 4, 5, 7, 9, 11]
+    };
+    let inside: f32 = scale.iter().map(|d| melody[(tonic + d) % 12]).sum();
+    let total: f32 = melody.iter().sum();
+    if total > 0.0 {
+        1.0 - inside / total
+    } else {
+        0.0
+    }
 }
 
 fn correlate(values: &[f32; 12], profile: &[f32; 12], tonic: usize) -> f32 {
@@ -178,6 +196,18 @@ mod tests {
         assert_eq!(key.name(), "do majeur");
         let minor = [57., 60., 64., 60., 57., 56., 57., 59., 60., 59., 57.];
         assert_eq!(detect(&melody(&minor), &[0.0; 12], 0.0).name(), "la mineur");
+    }
+
+    #[test]
+    fn les_notes_etrangeres_comptent_plus_qu_une_note_insistante() {
+        // Thème qui insiste sur fa, avec des bémols : surtout pas fa majeur.
+        let theme = [58., 68., 65., 65., 53., 66., 58., 53., 53., 63., 65., 53.];
+        let key = detect(&melody(&theme), &[0.0; 12], 0.0);
+        assert!(
+            key.minor && (-5..=-4).contains(&key.fifths),
+            "{}",
+            key.name()
+        );
     }
 
     #[test]

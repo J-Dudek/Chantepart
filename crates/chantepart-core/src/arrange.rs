@@ -10,6 +10,15 @@ use crate::rhythm::{self, Rhythm, RhythmOptions};
 use crate::transcription::RawNote;
 use crate::{Error, Result};
 
+/// Mélodie à écrire.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Follow {
+    #[default]
+    Voice,
+    Instruments,
+}
+
 /// Façon d'écrire les passages parlés ou rappés.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +47,8 @@ pub struct Options {
     pub rhythm: RhythmOptions,
     #[serde(default)]
     pub spoken: Spoken,
+    #[serde(default)]
+    pub follow: Follow,
 }
 
 /// Partition prête à être affichée, corrigée et exportée.
@@ -65,11 +76,18 @@ pub struct Arrangement {
 /// Produit la partition pour un instrument et un niveau.
 pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
     let instrument = instrument::find(&options.instrument)?;
-    if analysis.notes.is_empty() {
-        return Err(Error::NoVoice);
+    let source = match options.follow {
+        Follow::Voice => &analysis.notes,
+        Follow::Instruments => &analysis.lead,
+    };
+    if source.is_empty() {
+        return Err(match options.follow {
+            Follow::Voice => Error::NoVoice,
+            Follow::Instruments => Error::NoLead,
+        });
     }
     let rhythm = rhythm::track(&analysis.envelopes, &options.rhythm);
-    let mut voice = analysis.notes.clone();
+    let mut voice = source.clone();
     match options.spoken {
         Spoken::Rhythm => {}
         Spoken::Rest => voice.retain(|n| !n.spoken),
@@ -101,7 +119,13 @@ pub fn arrange(analysis: &Analysis, options: &Options) -> Result<Arrangement> {
 
     let mut notices = Vec::new();
     let share = analysis.spoken_share();
-    if share >= 0.02 {
+    if options.follow == Follow::Instruments {
+        notices.push(
+            "Mélodie relevée dans les instruments : des notes d'accompagnement peuvent s'y glisser, \
+             surtout quand la mélodie tient une note."
+                .into(),
+        );
+    } else if share >= 0.02 {
         let percent = (share * 100.0).round();
         notices.push(match options.spoken {
             Spoken::Rhythm => format!(
@@ -582,6 +606,7 @@ pub(crate) mod tests {
                 harmony: pulse(200),
             },
             chroma: [0.0; 12],
+            lead: Vec::new(),
         }
     }
 
@@ -597,6 +622,7 @@ pub(crate) mod tests {
                 downbeat_shift: 0,
             },
             spoken: Spoken::Rhythm,
+            follow: Follow::Voice,
         }
     }
 
@@ -828,5 +854,19 @@ pub(crate) mod tests {
                 assert_eq!((a.notes.len(), a.shift, a.notices.len()), (32, 0, 1));
             }
         }
+    }
+
+    #[test]
+    fn suit_les_instruments_sur_demande() {
+        let mut song = rap();
+        song.lead = analysis(&clair()).notes;
+        let mut opts = options("flute", Level::Intermediate);
+        opts.follow = Follow::Instruments;
+        let a = arrange(&song, &opts).unwrap();
+        let clean = arrange(&analysis(&clair()), &options("flute", Level::Intermediate)).unwrap();
+        assert_eq!((a.notes, a.key), (clean.notes, clean.key));
+        assert_eq!(a.notices.len(), 1);
+        song.lead.clear();
+        assert!(matches!(arrange(&song, &opts), Err(Error::NoLead)));
     }
 }

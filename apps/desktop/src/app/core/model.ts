@@ -23,6 +23,9 @@ export interface Instrument {
 /** Écriture des passages parlés ou rappés : rythme seul, silence ou intonation. */
 export type Spoken = 'rhythm' | 'rest' | 'pitch';
 
+/** Mélodie à écrire. */
+export type Follow = 'voice' | 'instruments';
+
 export interface Note {
   id: number;
   start: number;
@@ -61,6 +64,7 @@ export interface Settings {
   keepKey: boolean;
   octave: number;
   spoken: Spoken;
+  follow: Follow;
   rhythm: RhythmOptions;
 }
 
@@ -88,6 +92,8 @@ export interface Session {
   hasAudio: boolean;
   /** Part de la voix parlée ou rappée (0 à 1). */
   spoken: number;
+  hasVoice: boolean;
+  hasLead: boolean;
   saved: boolean;
   scores: Record<string, Score>;
   settings: Partial<Settings> | null;
@@ -99,7 +105,7 @@ export interface Picked {
   kind: 'audio' | 'project' | 'unsupported';
 }
 
-export type Stage = 'download' | 'decode' | 'separate' | 'transcribe' | 'rhythm';
+export type Stage = 'download' | 'decode' | 'separate' | 'transcribe' | 'instruments' | 'rhythm';
 
 export interface Progress {
   stage: Stage;

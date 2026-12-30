@@ -6,6 +6,7 @@ const ANALYSIS: readonly { id: Stage; name: string }[] = [
   { id: 'decode', name: 'Lecture du morceau' },
   { id: 'separate', name: 'Isolation de la voix' },
   { id: 'transcribe', name: 'Reconnaissance des notes' },
+  { id: 'instruments', name: 'Écoute des instruments' },
   { id: 'rhythm', name: 'Recherche du rythme' },
 ];
 
@@ -72,6 +73,8 @@ export class Working {
   protected readonly percent = computed(() => Math.floor((this.store.progress()?.ratio ?? 0) * 100));
   protected readonly label = computed(() => {
     const index = ANALYSIS.findIndex((s) => s.id === this.store.progress()?.stage);
-    return index < 0 ? 'Téléchargement' : `Étape ${index + 1} sur 4 : ${ANALYSIS[index]!.name}`;
+    return index < 0
+      ? 'Téléchargement'
+      : `Étape ${index + 1} sur ${ANALYSIS.length} : ${ANALYSIS[index]!.name}`;
   });
 }

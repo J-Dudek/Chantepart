@@ -317,6 +317,7 @@ mod tests {
                 downbeat_shift: 0,
             },
             spoken: Default::default(),
+            follow: Default::default(),
         };
         arrange(&analysis(&clair()), &options).unwrap()
     }

@@ -118,6 +118,7 @@ mod tests {
                     ..Default::default()
                 },
                 spoken: Default::default(),
+                follow: Default::default(),
             };
             let score = arrange(&analysis(&clair()), &options).unwrap();
             let bytes = export(&score).unwrap();

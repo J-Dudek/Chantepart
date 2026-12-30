@@ -16,6 +16,7 @@ auteurs de Kim Vocal 2.
 
 | Composant | Licence |
 |---|---|
+| [Basic Pitch](https://github.com/spotify/basic-pitch), modèle ICASSP 2022 (Spotify) | Apache-2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT |
 | [Verovio](https://github.com/rism-digital/verovio) | LGPL-3.0 |
 | Police Leipzig (Verovio) | SIL OFL 1.1 |
@@ -25,4 +26,5 @@ auteurs de Kim Vocal 2.
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | MPL-2.0 |
 | [Tauri](https://tauri.app), [Angular](https://angular.dev), Rubato, RealFFT, svg2pdf | MIT ou Apache-2.0 |
 
-Les textes des licences des polices embarquées se trouvent dans `crates/chantepart-core/fonts`.
+Les textes des licences se trouvent dans `crates/chantepart-core/fonts` (polices) et
+`crates/chantepart-core/modeles` (Basic Pitch).

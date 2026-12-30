@@ -20,6 +20,10 @@ pub enum Error {
     Silent,
     #[error("Aucun chant n'a été reconnu dans ce morceau.")]
     NoVoice,
+    #[error(
+        "Aucune mélodie d'instrument n'a été reconnue. Si ce projet est ancien, réimportez le morceau."
+    )]
+    NoLead,
     #[error("Toute la voix est parlée ou rappée : il ne resterait que des silences.")]
     OnlySpoken,
     #[error("Le moteur d'analyse n'a pas pu démarrer : {0}")]

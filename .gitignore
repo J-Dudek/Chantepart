@@ -4,6 +4,7 @@ dist/
 .angular/
 /models/
 *.onnx
+!crates/chantepart-core/modeles/basic-pitch.onnx
 *.part
 /apps/desktop/src-tauri/gen/
 /apps/desktop/src-tauri/lib/

@@ -11,6 +11,7 @@ pub enum Stage {
     Decode,
     Separate,
     Transcribe,
+    Instruments,
     Rhythm,
 }
 

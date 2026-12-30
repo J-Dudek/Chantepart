@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-use chantepart_core::arrange::{Options, Spoken, arrange};
+use chantepart_core::arrange::{Follow, Options, Spoken, arrange};
 use chantepart_core::instrument::{self, Level};
 use chantepart_core::models::Models;
 use chantepart_core::progress::{Job, Stage};
@@ -58,6 +58,9 @@ enum Command {
         /// Écrit aussi la voix isolée en WAV.
         #[arg(long)]
         voice: bool,
+        /// Écrit la mélodie des instruments plutôt que celle de la voix.
+        #[arg(long)]
+        instruments: bool,
         /// Écriture des passages parlés ou rappés.
         #[arg(long, default_value = "rythme")]
         parle: SpokenArg,
@@ -110,6 +113,7 @@ fn run(cli: Cli) -> Result<()> {
             Stage::Decode => "Lecture",
             Stage::Separate => "Isolation de la voix",
             Stage::Transcribe => "Transcription",
+            Stage::Instruments => "Écoute des instruments",
             Stage::Rhythm => "Rythme",
         };
         eprint!("\r{name:<22}{:>4.0} %", ratio * 100.0);
@@ -137,6 +141,7 @@ fn run(cli: Cli) -> Result<()> {
             solo,
             voice,
             parle,
+            instruments,
             tempo,
             meter,
         } => {
@@ -189,6 +194,11 @@ fn run(cli: Cli) -> Result<()> {
                             SpokenArg::Rythme => Spoken::Rhythm,
                             SpokenArg::Silence => Spoken::Rest,
                             SpokenArg::Intonation => Spoken::Pitch,
+                        },
+                        follow: if instruments {
+                            Follow::Instruments
+                        } else {
+                            Follow::Voice
                         },
                     },
                 )?;

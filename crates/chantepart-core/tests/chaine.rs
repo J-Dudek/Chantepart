@@ -177,6 +177,7 @@ fn exact(analysis: &Analysis, rhythm: RhythmOptions) -> usize {
             octave: 0,
             rhythm,
             spoken: Default::default(),
+            follow: Default::default(),
         },
     )
     .unwrap();
@@ -232,6 +233,8 @@ fn voix_seule() {
 #[test]
 #[ignore = "demande les modèles d'analyse"]
 fn morceau_sans_chant() {
-    let result = run("instrumental.wav", &band((RATE * 12.0) as usize), false);
-    assert!(result.is_err() || result.is_ok_and(|a| a.notes.len() <= 2));
+    let analysis = run("instrumental.wav", &band((RATE * 12.0) as usize), false).unwrap();
+    assert!(analysis.notes.len() <= 2);
+    // Il reste une mélodie à suivre : celle des instruments.
+    assert!(analysis.lead.len() >= 4, "{} notes", analysis.lead.len());
 }

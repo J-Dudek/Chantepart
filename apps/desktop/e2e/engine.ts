@@ -61,6 +61,8 @@ export async function fakeEngine(
                 duration: 16,
                 hasAudio: true,
                 spoken: rap ? 0.6 : 0,
+                hasVoice: true,
+                hasLead: true,
                 saved: false,
                 scores: {},
                 settings: null,
@@ -110,6 +112,6 @@ export const calls = (page: Page, command: string): Promise<Call[]> =>
 export async function openSong(page: Page, options: { rap?: boolean } = {}) {
   await fakeEngine(page, options);
   await page.getByRole('button', { name: 'Choisir un fichier' }).click();
-  await page.getByRole('button', { name: /chanson complète/ }).click();
+  await page.getByRole('button', { name: /morceau complet/ }).click();
   await page.locator('g.note').first().waitFor();
 }

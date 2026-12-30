@@ -2,7 +2,10 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use ort::environment::Environment;
-use ort::session::{Session, builder::GraphOptimizationLevel};
+use ort::session::{
+    Session,
+    builder::{GraphOptimizationLevel, SessionBuilder},
+};
 
 use crate::{Error, Result};
 
@@ -28,6 +31,15 @@ pub fn init(library: &Path) -> Result<()> {
 }
 
 pub(crate) fn session(model: &Path) -> Result<Session> {
+    Ok(builder()?.commit_from_file(model)?)
+}
+
+/// Session à partir d'un modèle livré dans l'exécutable.
+pub(crate) fn session_from(model: &[u8]) -> Result<Session> {
+    Ok(builder()?.commit_from_memory(model)?)
+}
+
+fn builder() -> Result<SessionBuilder> {
     let Some(Ok(environment)) = STATE.get() else {
         return Err(Error::Runtime("moteur non initialisé".into()));
     };
@@ -35,6 +47,5 @@ pub(crate) fn session(model: &Path) -> Result<Session> {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     Ok(Session::builder(environment)?
         .with_optimization_level(GraphOptimizationLevel::All)?
-        .with_intra_threads(cores - cores / 8)?
-        .commit_from_file(model)?)
+        .with_intra_threads(cores - cores / 8)?)
 }

@@ -51,6 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             harmony: pulse(200),
         },
         chroma: [0.0; 12],
+        lead: Vec::new(),
     };
     let score = arrange(
         &analysis,
@@ -65,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 downbeat_shift: 0,
             },
             spoken: Default::default(),
+            follow: Default::default(),
         },
     )?;
     println!(

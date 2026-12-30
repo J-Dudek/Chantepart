@@ -5,6 +5,7 @@
 //! 2. [`separation`] isole la voix ;
 //! 3. [`transcription`] transforme la voix en notes ;
 //!    et [`spoken`] repère les passages parlés ou rappés ;
+//!    [`lead`] relève aussi la mélodie des instruments ;
 //! 4. [`rhythm`] retrouve la pulsation et les mesures ;
 //! 5. [`arrange`] adapte la mélodie à un instrument et à un niveau ;
 //! 6. [`musicxml`], [`midi`] et [`pdf`] exportent le résultat.
@@ -16,6 +17,7 @@ mod dsp;
 pub mod error;
 pub mod instrument;
 pub mod key;
+pub mod lead;
 pub mod midi;
 pub mod models;
 pub mod musicxml;

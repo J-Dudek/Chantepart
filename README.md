@@ -30,6 +30,10 @@ tempo stable donnent les meilleurs résultats ; les chœurs superposés, les moi
 **Rap et voix parlée.** Il n'y a pas de mélodie à relever : ces passages sont repérés et écrits en croix sur
 une seule note, pour en jouer le rythme. Vous pouvez aussi les laisser en silence.
 
+**Mélodie des instruments.** Le réglage « Mélodie suivie » relève la ligne principale des instruments plutôt
+que la voix : utile pour le rap et les morceaux instrumentaux. C'est moins précis, car plusieurs instruments
+jouent en même temps : des notes d'accompagnement peuvent s'y glisser.
+
 ## Installer
 
 - **Windows** : décompressez le `.zip` et lancez `Chantepart.exe`. Le programme n'est pas signé : Windows
@@ -62,9 +66,11 @@ même endroit. Sous Linux, créez ce dossier à côté de l'AppImage pour obteni
 1. **Lecture** du fichier et mise à 44,1 kHz (Symphonia, Rubato).
 2. **Isolation de la voix** par un réseau MDX-Net (Kim Vocal 2).
 3. **Transcription** en notes par [GAME](https://github.com/openvpi/GAME).
-4. **Rythme** : tempo, temps et mesures, d'après l'accompagnement.
-5. **Arrangement** : mise en mesure, tonalité, octave, simplification selon le niveau.
-6. **Gravure** par [Verovio](https://www.verovio.org).
+4. **Mélodie des instruments** par [Basic Pitch](https://github.com/spotify/basic-pitch), puis suivi de la
+   ligne du dessus.
+5. **Rythme** : tempo, temps et mesures, d'après l'accompagnement.
+6. **Arrangement** : mise en mesure, tonalité, octave, simplification selon le niveau.
+7. **Gravure** par [Verovio](https://www.verovio.org).
 
 | Dossier | Contenu |
 |---|---|

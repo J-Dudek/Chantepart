@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::audio::{self, MAX_MINUTES};
+use crate::lead;
 use crate::models::Models;
 use crate::progress::{Job, Stage};
 use crate::rhythm::{self, Envelopes};
@@ -20,7 +21,11 @@ pub struct Analysis {
     pub title: String,
     pub artist: String,
     pub duration: f32,
+    /// Notes de la voix.
     pub notes: Vec<RawNote>,
+    /// Mélodie des instruments.
+    #[serde(default)]
+    pub lead: Vec<RawNote>,
     pub envelopes: Envelopes,
     pub chroma: [f32; 12],
 }
@@ -43,8 +48,8 @@ impl Analysis {
         let max = f64::from(MAX_MINUTES) * 60.0 + 60.0;
         let frames = (max * 100.0) as usize;
         let env = &self.envelopes;
-        let sane = self.notes.len() < 100_000
-            && self.notes.iter().all(|n| {
+        let sane = self.notes.len().max(self.lead.len()) < 100_000
+            && self.notes.iter().chain(&self.lead).all(|n| {
                 (0.0..=max).contains(&n.onset)
                     && (n.onset..=max).contains(&n.offset)
                     && (0.0..=127.0).contains(&n.pitch)
@@ -138,7 +143,13 @@ pub fn analyse(path: &Path, models: &Models, solo: bool, job: &Job) -> Result<Ou
     drop(audio);
 
     let mut notes = Transcriber::load(&models.transcriber())?.transcribe(&voice, job)?;
-    if notes.is_empty() {
+    let lead = if solo {
+        Vec::new()
+    } else {
+        let accompaniment: Vec<f32> = mix.iter().zip(&voice).map(|(m, v)| m - v).collect();
+        lead::melody(&accompaniment, job)?
+    };
+    if notes.is_empty() && lead.is_empty() {
         return Err(Error::NoVoice);
     }
     job.step(Stage::Rhythm, 0.0)?;
@@ -151,6 +162,7 @@ pub fn analyse(path: &Path, models: &Models, solo: bool, job: &Job) -> Result<Ou
             artist,
             duration,
             notes,
+            lead,
             envelopes,
             chroma,
         },
