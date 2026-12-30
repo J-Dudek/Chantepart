@@ -59,6 +59,15 @@ test('garde les corrections de chaque niveau', async ({ page }) => {
   await expect(page.locator('dl')).toContainText('Notes21');
 });
 
+test('les flèches agissent sur la note, pas sur le dernier réglage touché', async ({ page }) => {
+  await openSong(page);
+  await page.getByRole('radio', { name: 'Expert' }).check();
+  await note(page, 0).click();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
+  await expect(current(page)).toHaveText('do♯ 3, noire, mesure 1');
+});
+
 test('demande avant d’effacer des corrections', async ({ page }) => {
   await openSong(page);
   await note(page, 0).click();

@@ -26,15 +26,22 @@ export class Engraver {
   }
 
   /** Pages prêtes à imprimer. */
-  paper(xml: string, format: 'A4' | 'A5'): Promise<string[]> {
+  async paper(xml: string, format: 'A4' | 'A5'): Promise<string[]> {
     const small = format === 'A5';
-    return this.render(xml, {
+    const toolkit = await this.ready();
+    toolkit.setOptions({ breaks: 'auto' });
+    toolkit.loadData(xml);
+    // Verovio ignore la taille du titre écrite en MusicXML : on la fixe dans sa propre notation.
+    const mei = toolkit
+      .getMEI()
+      .replace(/(<rend [^>]*halign="center" valign="top")/, '$1 fontsize="x-large"');
+    return this.render(mei, {
       scale: 100,
       pageWidth: small ? 1480 : 2100,
       pageHeight: small ? 2100 : 2970,
       adjustPageHeight: false,
-      header: 'auto',
-      footer: 'auto',
+      header: 'encoded',
+      footer: 'none',
       pageMarginTop: small ? 70 : 120,
       pageMarginBottom: small ? 60 : 100,
       pageMarginLeft: small ? 60 : 120,
@@ -43,7 +50,7 @@ export class Engraver {
   }
 
   private async render(xml: string, options: VerovioOptions): Promise<string[]> {
-    const toolkit = await (this.toolkit ??= this.load());
+    const toolkit = await this.ready();
     toolkit.setOptions({
       breaks: 'auto',
       svgViewBox: true,
@@ -54,6 +61,10 @@ export class Engraver {
       throw new Error('La partition n’a pas pu être gravée.');
     }
     return Array.from({ length: toolkit.getPageCount() }, (_, i) => toolkit.renderToSVG(i + 1));
+  }
+
+  private ready(): Promise<VerovioToolkit> {
+    return (this.toolkit ??= this.load());
   }
 
   private async load(): Promise<VerovioToolkit> {

@@ -37,6 +37,13 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - name: Chaîne complète avec les vrais modèles
+        env:
+          CHANTEPART_MODELS: ${{ runner.temp }}/modeles
+          ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/libonnxruntime.so
+        run: |
+          cargo run --release --locked -p chantepart-cli -- install
+          cargo test --release --locked -p chantepart-core --test chaine -- --ignored
       - name: Failles connues
         run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit
 

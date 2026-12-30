@@ -224,6 +224,9 @@ fn quantise(raw: &[RawNote], rhythm: &Rhythm, tuning: f32, level: Level) -> Vec<
         }
         if level == Level::Beginner {
             simplify_end(note, next);
+        } else if note.duration > 6 && note.end() % 6 == 3 && next.is_none_or(|n| n > note.end()) {
+            // La fin d'une tenue avant un silence n'a pas besoin d'être à la double croche.
+            note.duration += 3;
         }
     }
     let mut notes: Vec<Note> = notes.into_iter().map(|n| n.0).collect();

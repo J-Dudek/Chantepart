@@ -138,6 +138,8 @@ export class ScoreView {
   }
 
   protected pick(event: Event): void {
+    // Le clavier agit ensuite sur la partition, et non sur le dernier réglage touché.
+    this.sheet().nativeElement.closest<HTMLElement>('.scroll')?.focus({ preventScroll: true });
     const note = (event.target as Element).closest('g.note');
     const id = note && /^n(\d+)-/.exec(note.id)?.[1];
     this.store.selected.set(id ? Number(id) : null);

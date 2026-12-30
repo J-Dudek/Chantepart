@@ -173,26 +173,35 @@ fn write_runs(out: &mut String, text: roxmltree::Node) {
                 xml(inherited("x").unwrap_or("0")),
                 xml(inherited("y").unwrap_or("0")),
                 xml(inherited("text-anchor").unwrap_or("start")),
-                if bold { "bold" } else { "normal" },
+                if bold || inherited("font-weight") == Some("bold") {
+                    "bold"
+                } else {
+                    "normal"
+                },
                 if italic { "italic" } else { "normal" },
             );
         }
-        let family = match inherited("font-family") {
-            Some("Leipzig") => "Leipzig",
-            _ => "Liberation Serif",
-        };
-        // La police musicale n'existe pas en gras.
-        let weight = if family == "Leipzig" {
-            " font-weight=\"normal\""
-        } else {
-            ""
-        };
-        let _ = write!(
-            out,
-            "<tspan font-size=\"{}\" font-family=\"{family}\"{weight}>{}</tspan>",
-            xml(size),
-            xml(&content)
-        );
+        let music = inherited("font-family") == Some("Leipzig");
+        // Les altérations manquent à Liberation : elles passent seules dans une autre police.
+        for part in content.split_inclusive(['♭', '♯']) {
+            let (plain, sign) = match part.char_indices().next_back() {
+                Some((i, '♭' | '♯')) => part.split_at(i),
+                _ => (part, ""),
+            };
+            let family = if music { "Leipzig" } else { "Liberation Serif" };
+            // La police musicale n'existe pas en gras.
+            let weight = if music { " font-weight=\"normal\"" } else { "" };
+            for (text, family) in [(plain, family), (sign, "DejaVu Serif")] {
+                if !text.is_empty() {
+                    let _ = write!(
+                        out,
+                        "<tspan font-size=\"{}\" font-family=\"{family}\"{weight}>{}</tspan>",
+                        xml(size),
+                        xml(text)
+                    );
+                }
+            }
+        }
     }
     if current.is_some() {
         out.push_str("</text>");

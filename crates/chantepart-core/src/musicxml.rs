@@ -29,9 +29,22 @@ pub fn export(score: &Arrangement) -> Result<String> {
         "<work><work-title>{title}</work-title></work>\n<identification>\
          <creator type=\"composer\">{}</creator>\
          <encoding><software>Chantepart</software></encoding></identification>\n\
-         <part-list><score-part id=\"P1\"><part-name>{}</part-name></score-part></part-list>\n\
-         <part id=\"P1\">\n",
+         {}{}{}\
+         <part-list><score-part id=\"P1\"><part-name print-object=\"no\">{}</part-name>\
+         </score-part></part-list>\n<part id=\"P1\">\n",
         escape(&score.artist),
+        credit("title", "center", "top", &score.title),
+        credit(
+            "part name",
+            "left",
+            "bottom",
+            &format!(
+                "{}, niveau {}",
+                instrument.name,
+                score.level.name().to_lowercase()
+            ),
+        ),
+        credit("composer", "right", "bottom", &score.artist),
         escape(&instrument.name),
     );
 
@@ -43,7 +56,9 @@ pub fn export(score: &Arrangement) -> Result<String> {
     for (index, figures) in bars.iter().enumerate() {
         let _ = writeln!(x, "<measure number=\"{}\">", index + 1);
         let first_of_rest = empty(index) && (index == 0 || !empty(index - 1));
-        let run = if first_of_rest {
+        // La première mesure reste seule : l'indication de tempo y a besoin de place.
+        let first_of_rest = first_of_rest || (index == 1 && empty(1));
+        let run = if first_of_rest && index > 0 {
             (index..).take_while(|i| empty(*i)).count()
         } else {
             0
@@ -68,10 +83,6 @@ pub fn export(score: &Arrangement) -> Result<String> {
                 transposition(&mut x, instrument.transposition);
             }
             if run > 1 {
-                if index == 0 {
-                    // Séparé de la clé : Verovio la répéterait après les silences.
-                    x.push_str("</attributes><attributes>");
-                }
                 let _ = write!(
                     x,
                     "<measure-style><multiple-rest>{run}</multiple-rest></measure-style>"
@@ -117,6 +128,23 @@ pub fn export(score: &Arrangement) -> Result<String> {
     }
     x.push_str("</part>\n</score-partwise>\n");
     Ok(x)
+}
+
+/// Texte d'en-tête de la première page.
+fn credit(kind: &str, justify: &str, valign: &str, text: &str) -> String {
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    let weight = if kind == "title" {
+        " font-weight=\"bold\""
+    } else {
+        ""
+    };
+    format!(
+        "<credit page=\"1\"><credit-type>{kind}</credit-type><credit-words justify=\"{justify}\" \
+         halign=\"{justify}\" valign=\"{valign}\"{weight}>{}</credit-words></credit>\n",
+        escape(text)
+    )
 }
 
 /// MusicXML décrit la transposition dans l'autre sens : de l'écrit vers l'entendu.
@@ -353,5 +381,17 @@ mod tests {
                 .count()
         };
         assert_eq!((count("start"), count("stop")), (1, 1));
+    }
+
+    #[test]
+    fn regroupe_les_silences_apres_la_premiere_mesure() {
+        let mut s = score("flute");
+        for n in &mut s.notes {
+            n.start += 4 * 48;
+        }
+        let xml = export(&s).unwrap();
+        assert!(xml.contains("<multiple-rest>3</multiple-rest>"));
+        let first = xml.split("</measure>").next().unwrap();
+        assert!(!first.contains("multiple-rest"));
     }
 }
