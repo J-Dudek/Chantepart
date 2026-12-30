@@ -28,3 +28,6 @@ opt-level = 2
 
 [profile.dev.package.chantepart-core]
 opt-level = 2
+# Optimisation et compilation incrémentale se combinent mal avec certaines versions de
+# Rust : le cache finit par produire des « undefined hidden symbol » à l'édition de liens.
+incremental = false
