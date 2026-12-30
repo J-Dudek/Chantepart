@@ -30,7 +30,7 @@ pub fn export(score: &Arrangement) -> Result<Vec<u8>> {
         event(
             0,
             MidiMessage::ProgramChange {
-                program: u7::new(program(&instrument.timbre)),
+                program: u7::new(instrument.sound.program),
             },
         ),
     ];
@@ -84,17 +84,6 @@ fn event<'a>(delta: u32, message: MidiMessage) -> TrackEvent<'a> {
             channel: u4::new(0),
             message,
         },
-    }
-}
-
-/// Programme General MIDI le plus proche du timbre.
-fn program(timbre: &str) -> u8 {
-    match timbre {
-        "flute" => 73,
-        "reed-open" => 65,
-        "brass" => 56,
-        "string" => 40,
-        _ => 71, // clarinette
     }
 }
 

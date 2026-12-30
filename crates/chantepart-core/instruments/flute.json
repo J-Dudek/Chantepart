@@ -29,5 +29,5 @@
   },
   "centre": 74,
   "breath": true,
-  "timbre": "flute"
+  "sound": { "bank": "flute", "shift": 0, "program": 73 }
 }

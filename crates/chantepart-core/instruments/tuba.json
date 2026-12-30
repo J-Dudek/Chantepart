@@ -29,5 +29,5 @@
   },
   "centre": 41,
   "breath": true,
-  "timbre": "brass"
+  "sound": { "bank": "tuba", "shift": 0, "program": 58 }
 }

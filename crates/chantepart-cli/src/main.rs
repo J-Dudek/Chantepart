@@ -12,7 +12,7 @@ use chantepart_core::musicxml::{Chords, View};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, write_atomic};
 use chantepart_core::rhythm::RhythmOptions;
-use chantepart_core::{Error, Result, analysis, audio, init_runtime, midi, musicxml};
+use chantepart_core::{Error, Result, analysis, audio, init_runtime, midi, musicxml, perform};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -57,6 +57,9 @@ enum Command {
         /// Le fichier ne contient qu'une voix : pas de séparation.
         #[arg(long)]
         solo: bool,
+        /// Joue chaque partition avec le son de l'instrument, en WAV.
+        #[arg(long)]
+        son: bool,
         /// Écrit aussi la voix isolée en WAV.
         #[arg(long)]
         voice: bool,
@@ -64,7 +67,7 @@ enum Command {
         #[arg(long)]
         instruments: bool,
         /// Écriture des passages parlés ou rappés.
-        #[arg(long, default_value = "rythme")]
+        #[arg(long, default_value = "melodie")]
         parle: SpokenArg,
         /// Impose le tempo.
         #[arg(long)]
@@ -102,9 +105,10 @@ enum ChordsArg {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum SpokenArg {
+    /// Une mélodie tirée de l'intonation et des accords.
+    Melodie,
     Rythme,
     Silence,
-    Intonation,
 }
 
 fn default_library() -> &'static str {
@@ -160,6 +164,7 @@ fn run(cli: Cli) -> Result<()> {
             level,
             keep_key,
             solo,
+            son,
             voice,
             parle,
             instruments,
@@ -240,9 +245,9 @@ fn run(cli: Cli) -> Result<()> {
                             compound,
                         },
                         spoken: match parle {
+                            SpokenArg::Melodie => Spoken::Melody,
                             SpokenArg::Rythme => Spoken::Rhythm,
                             SpokenArg::Silence => Spoken::Rest,
-                            SpokenArg::Intonation => Spoken::Pitch,
                         },
                         follow: if instruments {
                             Follow::Instruments
@@ -277,6 +282,10 @@ fn run(cli: Cli) -> Result<()> {
                     musicxml::export(&score, &view)?.xml.as_bytes(),
                 )?;
                 write_atomic(&base.with_extension("mid"), &midi::export(&score)?)?;
+                if son {
+                    let wav = audio::wav(perform::RATE, 2, &perform::perform(&score, 1.0)?);
+                    write_atomic(&base.with_extension("wav"), &wav)?;
+                }
             }
             Ok(())
         }

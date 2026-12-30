@@ -88,8 +88,19 @@ pub struct Instrument {
     pub centre: i32,
     /// Instrument à vent : on indique les respirations.
     pub breath: bool,
-    /// Timbre utilisé pour l'écoute.
-    pub timbre: String,
+    pub sound: Sound,
+}
+
+/// De quoi faire entendre l'instrument.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Sound {
+    /// Banque d'enregistrements (dossier `sons`).
+    pub bank: String,
+    /// Demi-tons entre le registre de la banque et celui de l'instrument.
+    pub shift: i32,
+    /// Programme General MIDI, pour l'export.
+    pub program: u8,
 }
 
 impl Instrument {

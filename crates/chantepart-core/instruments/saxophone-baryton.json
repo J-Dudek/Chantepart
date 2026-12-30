@@ -29,5 +29,5 @@
   },
   "centre": 70,
   "breath": true,
-  "timbre": "reed-open"
+  "sound": { "bank": "saxophone", "shift": -12, "program": 67 }
 }

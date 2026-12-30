@@ -149,6 +149,41 @@ fn best(score: &[f32]) -> (usize, f32) {
         .unwrap_or((0, 0.0))
 }
 
+/// Régularité des changements d'harmonie tous les trois et tous les quatre temps.
+///
+/// Les accords changent sur les barres de mesure bien plus sûrement que n'y tombent les
+/// accents : c'est souvent le seul indice d'une valse jouée par des cordes.
+pub fn pulse(chromas: &[Frame], rhythm: &Rhythm) -> Option<(f32, f32)> {
+    let beats: Vec<[f32; 24]> = rhythm
+        .beats
+        .windows(2)
+        .map(|w| average(chromas, w[0], w[1]))
+        .collect();
+    if chromas.is_empty() || beats.len() < 24 {
+        return None;
+    }
+    let norm = |v: &[f32; 24]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let change: Vec<f32> = beats
+        .windows(2)
+        .map(|w| {
+            let size = norm(&w[0]) * norm(&w[1]);
+            let dot: f32 = w[0].iter().zip(&w[1]).map(|(a, b)| a * b).sum();
+            if size > 1e-6 { 1.0 - dot / size } else { 0.0 }
+        })
+        .collect();
+    let mean = change.iter().sum::<f32>() / change.len() as f32;
+    let power: f32 = change.iter().map(|c| (c - mean).powi(2)).sum();
+    if power < 1e-6 {
+        return None;
+    }
+    let echo = |lag: usize| -> f32 {
+        let pairs = change.iter().zip(&change[lag..]);
+        pairs.map(|(a, b)| (a - mean) * (b - mean)).sum::<f32>() / power
+    };
+    let every = |beats: usize| (echo(beats) + echo(2 * beats)) / 2.0;
+    Some((every(3), every(4)))
+}
+
 /// Mêle à chaque temps la moyenne des temps placés au même endroit de la boucle.
 fn fold(beats: &mut [[f32; 24]], turn: usize) {
     for place in 0..turn.min(beats.len()) {

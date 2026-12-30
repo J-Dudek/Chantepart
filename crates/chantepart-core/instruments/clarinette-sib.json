@@ -29,5 +29,5 @@
   },
   "centre": 65,
   "breath": true,
-  "timbre": "reed-closed"
+  "sound": { "bank": "clarinette", "shift": 0, "program": 71 }
 }

@@ -9,7 +9,7 @@ use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataOptions, StandardTag};
 
 use crate::{Error, Result};
@@ -51,11 +51,15 @@ impl Audio {
 
 /// Décode `path`, quel que soit son format, en stéréo 44,1 kHz.
 pub fn decode(path: &Path) -> Result<Audio> {
-    let bad = |e: &dyn std::fmt::Display| Error::Audio(e.to_string());
     let file = File::open(path).map_err(|e| Error::file(path, e))?;
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    decode_from(Box::new(file), path.extension().and_then(|e| e.to_str()))
+}
+
+pub(crate) fn decode_from(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Audio> {
+    let bad = |e: &dyn std::fmt::Display| Error::Audio(e.to_string());
+    let stream = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = extension {
         hint.with_extension(ext);
     }
     let mut format = symphonia::default::get_probe()

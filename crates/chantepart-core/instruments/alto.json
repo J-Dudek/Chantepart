@@ -29,5 +29,5 @@
   },
   "centre": 64,
   "breath": false,
-  "timbre": "string"
+  "sound": { "bank": "alto", "shift": 0, "program": 41 }
 }

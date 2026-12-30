@@ -29,5 +29,5 @@
   },
   "centre": 52,
   "breath": false,
-  "timbre": "string"
+  "sound": { "bank": "violoncelle", "shift": 0, "program": 42 }
 }

@@ -29,5 +29,5 @@
   },
   "centre": 55,
   "breath": true,
-  "timbre": "brass"
+  "sound": { "bank": "trombone", "shift": 0, "program": 57 }
 }

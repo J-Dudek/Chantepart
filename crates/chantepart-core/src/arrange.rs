@@ -8,6 +8,7 @@ use crate::instrument::{self, Clef, Instrument, Level};
 use crate::key::{self, Key};
 use crate::lyrics;
 use crate::notation::{BEAT, Meter, Note, normalise_as};
+use crate::parlando;
 use crate::patch::{self, Patch};
 use crate::rhythm::{self, Rhythm, RhythmOptions};
 use crate::transcription::RawNote;
@@ -26,13 +27,14 @@ pub enum Follow {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Spoken {
-    /// Le rythme seul, sur une même note.
+    /// Une mélodie tirée de l'intonation, posée sur la gamme et les accords.
     #[default]
+    #[serde(alias = "pitch")]
+    Melody,
+    /// Le rythme seul, sur une même note.
     Rhythm,
     /// Des silences.
     Rest,
-    /// L'intonation de la voix, comme si elle chantait.
-    Pitch,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,8 +104,31 @@ impl Arrangement {
 
 /// Produit la partition pour un instrument et un niveau, corrections comprises.
 pub fn arrange(analysis: &Analysis, options: &Options, patches: &[Patch]) -> Result<Arrangement> {
-    let rhythm = rhythm::track(&analysis.envelopes, &options.rhythm);
+    let rhythm = rhythm_of(analysis, &options.rhythm);
     arrange_on(analysis, options, patches, rhythm)
+}
+
+/// Tempo, temps et mesures. Les changements d'accords départagent le trois et le quatre
+/// temps, là où les accents trompent.
+fn rhythm_of(analysis: &Analysis, options: &RhythmOptions) -> Rhythm {
+    /// Avance nécessaire pour l'emporter sur les accents.
+    const MARGIN: f32 = 0.12;
+    let rhythm = rhythm::track(&analysis.envelopes, options);
+    if options.meter.is_some() {
+        return rhythm;
+    }
+    let Some((three, four)) = chords::pulse(&analysis.chromas, &rhythm) else {
+        return rhythm;
+    };
+    let meter = if three > four { 3 } else { 4 };
+    if (three - four).abs() < MARGIN || meter == rhythm.meter {
+        return rhythm;
+    }
+    let options = RhythmOptions {
+        meter: Some(meter),
+        ..*options
+    };
+    rhythm::track(&analysis.envelopes, &options)
 }
 
 /// Comme [`arrange`], sur un rythme déjà connu.
@@ -126,9 +151,8 @@ fn arrange_on(
     }
     let mut voice = source.clone();
     match options.spoken {
-        Spoken::Rhythm => {}
+        Spoken::Melody | Spoken::Rhythm => {}
         Spoken::Rest => voice.retain(|n| !n.spoken),
-        Spoken::Pitch => voice.iter_mut().for_each(|n| n.spoken = false),
     }
     if voice.is_empty() {
         return Err(Error::OnlySpoken);
@@ -150,6 +174,22 @@ fn arrange_on(
         beats: rhythm.meter,
         compound,
     };
+
+    let loop_ticks = analysis
+        .loop_period
+        .and_then(|period| whole_bars(period, &rhythm, meter));
+    let turn = loop_ticks.map(|t| (t / meter.beat()) as usize);
+    let mut chords = chords::detect(&analysis.chromas, &rhythm, meter, 0, turn);
+    let recited = recited_bars(&voice, &rhythm);
+    if options.spoken == Spoken::Melody {
+        let at = |time: f64| {
+            let tick = position(&rhythm.beats, time).max(0.0) as u32 * meter.beat();
+            let next = chords.partition_point(|c| c.start <= tick);
+            next.checked_sub(1).map(|i| &chords[i])
+        };
+        parlando::sing(&mut voice, concert, tuning, at);
+        voice.iter_mut().for_each(|n| n.spoken = false);
+    }
 
     let mut notes = quantise(&voice, &rhythm, tuning, options.level, compound);
     let melody: Vec<Note> = notes.iter().filter(|n| !n.spoken).cloned().collect();
@@ -206,17 +246,19 @@ fn arrange_on(
     } else if share >= 0.02 {
         let percent = (share * 100.0).round();
         notices.push(match options.spoken {
+            Spoken::Melody if share >= 0.5 => format!(
+                "Voix parlée ou rappée à {percent} % : la mélodie est une proposition, tirée de \
+                 l'intonation et des accords. Celle des instruments conviendra peut-être mieux."
+            ),
+            Spoken::Melody => format!(
+                "Passages dits plus que chantés ({recited}) : leur mélodie est déduite de \
+                 l'intonation et des accords. Vérifiez-la à l'oreille."
+            ),
             Spoken::Rhythm => format!(
-                "{percent} % de la voix est parlée ou rappée : il n'y a pas de mélodie à relever. Ces \
-                 passages sont écrits en croix, sur une seule note, pour en jouer le rythme."
+                "Passages parlés ou rappés ({recited}) : seul leur rythme est écrit, en croix, sur \
+                 une même note."
             ),
-            Spoken::Rest => {
-                format!("{percent} % de la voix est parlée ou rappée : ces passages sont en silence.")
-            }
-            Spoken::Pitch => format!(
-                "{percent} % de la voix est parlée ou rappée : l'intonation est écrite, mais elle ne \
-                 donne pas une vraie mélodie."
-            ),
+            Spoken::Rest => format!("Passages parlés ou rappés ({recited}) : ils sont en silence."),
         });
     }
     if fit.shift != 0 {
@@ -243,11 +285,9 @@ fn arrange_on(
         ));
     }
 
-    let loop_ticks = analysis
-        .loop_period
-        .and_then(|period| whole_bars(period, &rhythm, meter));
-    let turn = loop_ticks.map(|t| (t / meter.beat()) as usize);
-    let chords = chords::detect(&analysis.chromas, &rhythm, meter, fit.shift, turn);
+    for chord in &mut chords {
+        chord.root = (i32::from(chord.root) + fit.shift).rem_euclid(12) as u8;
+    }
     Ok(Arrangement {
         instrument: instrument.id.clone(),
         level: options.level,
@@ -266,6 +306,37 @@ fn arrange_on(
         notes,
         notices,
     })
+}
+
+/// « mesures 11 à 15 et 20 » : où la voix parle plus qu'elle ne chante.
+fn recited_bars(voice: &[RawNote], rhythm: &Rhythm) -> String {
+    let mut spans: Vec<(u32, u32)> = Vec::new();
+    for note in voice.iter().filter(|n| n.spoken) {
+        let beat = position(&rhythm.beats, note.onset).max(0.0) as u32;
+        let bar = beat / u32::from(rhythm.meter.max(1)) + 1;
+        match spans.last_mut() {
+            Some(last) if bar <= last.1 + 1 => last.1 = last.1.max(bar),
+            _ => spans.push((bar, bar)),
+        }
+    }
+    let many = spans.len() > 1 || spans.first().is_some_and(|s| s.0 != s.1);
+    let shown: Vec<String> = spans
+        .iter()
+        .take(6)
+        .map(|(a, b)| {
+            if a == b {
+                a.to_string()
+            } else {
+                format!("{a} à {b}")
+            }
+        })
+        .collect();
+    let more = if spans.len() > 6 { "…" } else { "" };
+    format!(
+        "mesure{} {}{more}",
+        if many { "s" } else { "" },
+        shown.join(", ")
+    )
 }
 
 /// La mélodie divise-t-elle ses temps en trois ?
@@ -574,7 +645,7 @@ pub fn common_shift(analysis: &Analysis, parts: &[Options]) -> Result<i32> {
     let Some(first) = parts.first() else {
         return Ok(0);
     };
-    let rhythm = rhythm::track(&analysis.envelopes, &first.rhythm);
+    let rhythm = rhythm_of(analysis, &first.rhythm);
     let mut best = (f64::MAX, 0);
     for shift in -6..=6i32 {
         let mut cost = if shift == 0 {
@@ -793,7 +864,7 @@ pub(crate) mod tests {
                 downbeat_shift: 0,
                 compound: None,
             },
-            spoken: Spoken::Rhythm,
+            spoken: Spoken::Melody,
             follow: Follow::Voice,
             shift: None,
         }
@@ -995,10 +1066,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn la_parole_devient_une_melodie_dans_le_ton() {
+        for level in Level::ALL {
+            let a = arrange(&rap(), &options("clarinette-sib", level), &[]).unwrap();
+            assert!(a.notes.iter().all(|n| !n.spoken));
+            // Le rythme est gardé, et la ligne bouge.
+            let said: Vec<i32> = a
+                .notes
+                .iter()
+                .filter(|n| n.start < 32 * 12)
+                .map(|n| n.pitch)
+                .collect();
+            assert!(
+                said.iter().collect::<std::collections::BTreeSet<_>>().len() >= 3,
+                "{said:?}"
+            );
+            // Les notes appartiennent à la gamme écrite.
+            let scale = [0, 2, 4, 5, 7, 9, 11].map(|s| (s + a.key.tonic()) % 12);
+            let foreign = said
+                .iter()
+                .filter(|p| !scale.contains(&p.rem_euclid(12)))
+                .count();
+            assert!(
+                foreign * 10 <= said.len(),
+                "{level:?} : {foreign} sur {}",
+                said.len()
+            );
+            assert!(
+                a.notices
+                    .iter()
+                    .any(|n| n.contains("proposition") || n.contains("mesures 1 à"))
+            );
+        }
+    }
+
+    #[test]
     fn la_parole_garde_son_rythme_sur_une_seule_note() {
         for instrument in instrument::all() {
             for level in Level::ALL {
-                let a = arrange(&rap(), &options(&instrument.id, level), &[]).unwrap();
+                let opts = Options {
+                    spoken: Spoken::Rhythm,
+                    ..options(&instrument.id, level)
+                };
+                let a = arrange(&rap(), &opts, &[]).unwrap();
                 let clean =
                     arrange(&analysis(&clair()), &options(&instrument.id, level), &[]).unwrap();
                 let spoken: Vec<&Note> = a.notes.iter().filter(|n| n.spoken).collect();
@@ -1016,7 +1126,7 @@ pub(crate) mod tests {
                     clean.notes.iter().map(|n| n.pitch).collect::<Vec<_>>()
                 );
                 assert_eq!(a.key, clean.key);
-                assert!(a.notices.iter().any(|n| n.contains("rappée")));
+                assert!(a.notices.iter().any(|n| n.contains("en croix")));
             }
         }
     }
@@ -1029,9 +1139,6 @@ pub(crate) mod tests {
             arrange(&rap(), &opts, &[]).unwrap().notes.len(),
             clair().len()
         );
-        opts.spoken = Spoken::Pitch;
-        let a = arrange(&rap(), &opts, &[]).unwrap();
-        assert!(a.notes.iter().all(|n| !n.spoken));
         let mut only = rap();
         only.notes.truncate(32);
         opts.spoken = Spoken::Rest;
@@ -1151,5 +1258,38 @@ pub(crate) mod tests {
                 a.key_name
             );
         }
+    }
+
+    #[test]
+    fn les_accords_revelent_une_valse() {
+        let tune: Vec<_> = (0..6)
+            .flat_map(|k| {
+                clair()
+                    .into_iter()
+                    .map(move |(s, d, p)| (s + f64::from(k) * 8.0, d, p))
+            })
+            .collect();
+        let mut song = analysis(&tune);
+        let opts = RhythmOptions::default();
+        assert_eq!(rhythm_of(&song, &opts).meter, 4);
+        // Un accord par mesure de trois temps (à 120 : une seconde et demie).
+        let chords = |length: usize| {
+            (0..400)
+                .map(|t| {
+                    let root = [0usize, 9, 5, 7][t / length % 4];
+                    std::array::from_fn(|k| u8::from(k == root || k == (root + 7) % 12) * 200)
+                })
+                .collect::<Vec<chords::Frame>>()
+        };
+        song.chromas = chords(6);
+        assert_eq!(rhythm_of(&song, &opts).meter, 3);
+        song.chromas = chords(8);
+        assert_eq!(rhythm_of(&song, &opts).meter, 4);
+        // Le choix de l'utilisateur passe avant tout.
+        let forced = RhythmOptions {
+            meter: Some(2),
+            ..opts
+        };
+        assert_eq!(rhythm_of(&song, &forced).meter, 2);
     }
 }

@@ -29,5 +29,5 @@
   },
   "centre": 50,
   "breath": true,
-  "timbre": "reed-open"
+  "sound": { "bank": "basson", "shift": 0, "program": 70 }
 }

@@ -29,5 +29,5 @@
   },
   "centre": 72,
   "breath": true,
-  "timbre": "reed-open"
+  "sound": { "bank": "hautbois", "shift": 0, "program": 68 }
 }

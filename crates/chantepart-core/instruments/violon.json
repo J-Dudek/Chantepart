@@ -29,5 +29,5 @@
   },
   "centre": 72,
   "breath": false,
-  "timbre": "string"
+  "sound": { "bank": "violon", "shift": 0, "program": 40 }
 }

@@ -27,10 +27,11 @@ n'est envoyé sur Internet.
 - **Mesures** : 2/4, 3/4, 4/4, 6/8, 9/8 et 12/8, trouvées automatiquement ou imposées.
 - **En plus des notes** : accords (dans le ton de l'instrument ou pour piano et guitare), barres de reprise,
   paroles.
-- **Écoute** : la partition (à vitesse réduite si besoin), la voix isolée, le morceau, ou les deux ensemble.
+- **Écoute** : la partition jouée par de vrais sons d'instruments (à vitesse réduite si besoin), seule ou sur
+  l'accompagnement du morceau débarrassé de la voix ; ou bien la voix isolée, ou le morceau.
   La sélection peut tourner en boucle, pour travailler un passage.
-- **Export** : PDF A4, A5 ou carton de lyre (A5 couché, en gros), MusicXML (MuseScore, Finale, Sibelius…) et
-  MIDI. « Plusieurs pupitres » écrit d'un coup un PDF par instrument, tous dans la même tonalité ; chacun
+- **Export** : PDF A4, A5 ou carton de lyre (A5 couché, en gros), MusicXML (MuseScore, Finale, Sibelius…), MIDI
+  et WAV. « Plusieurs pupitres » écrit d'un coup un PDF par instrument, tous dans la même tonalité ; chacun
   reçoit la même mélodie, ce n'est pas une harmonisation.
 - **Projet** : le fichier `.chantepart` garde l'analyse, les corrections et le son (environ 2 Mo par minute). Le
   partager revient donc à partager le morceau.
@@ -38,8 +39,10 @@ n'est envoyé sur Internet.
 La transcription automatique n'est pas parfaite : comptez quelques corrections. Une voix claire et un
 tempo stable donnent les meilleurs résultats ; les chœurs superposés, les moins bons.
 
-**Rap et voix parlée.** Il n'y a pas de mélodie à relever : ces passages sont repérés et écrits en croix sur
-une seule note, pour en jouer le rythme. Vous pouvez aussi les laisser en silence.
+**Passages dits, rap et voix parlée.** Quand un chanteur dit sa phrase au lieu de la tenir, l'air est encore là :
+Chantepart suit l'intonation et la pose sur la gamme et les accords, comme le ferait un arrangeur. Pour un vrai
+rap, le résultat est une proposition, pas une transcription. Les mesures concernées sont signalées. Vous pouvez
+aussi n'écrire que le rythme, ou laisser ces passages en silence.
 
 **Mélodie des instruments.** Le réglage « Mélodie suivie » relève la ligne principale des instruments plutôt
 que la voix : utile pour le rap et les morceaux instrumentaux. C'est moins précis, car plusieurs instruments
@@ -94,7 +97,7 @@ personnel.
 3. **Transcription** en notes par [GAME](https://github.com/openvpi/GAME).
 4. **Mélodie des instruments** par [Basic Pitch](https://github.com/spotify/basic-pitch), puis suivi de la
    ligne du dessus.
-5. **Rythme** : tempo, temps et mesures, d'après l'accompagnement.
+5. **Rythme** : tempo, temps et mesures, d'après l'accompagnement et ses changements d'accords.
 6. **Arrangement** : mise en mesure, tonalité, octave, simplification selon le niveau, puis corrections de
    l'utilisateur, retenues en secondes et en sons réels.
 7. **Paroles**, sur demande, par
@@ -105,6 +108,7 @@ personnel.
 |---|---|
 | `crates/chantepart-core` | le moteur, en Rust |
 | `crates/chantepart-core/instruments` | un fichier JSON par instrument |
+| `crates/chantepart-core/sons` | les sons d'instruments |
 | `crates/chantepart-cli` | la ligne de commande |
 | `apps/desktop` | l'application (Tauri 2, Angular, design-j6n) |
 
@@ -112,7 +116,10 @@ personnel.
 
 Copiez un fichier de `crates/chantepart-core/instruments`, adaptez-le et déclarez-le dans
 `src/instrument.rs`. `transposition` est le nombre de demi-tons entre le son réel et la note écrite (2 pour
-une clarinette si♭). Les tests vérifient la cohérence du profil.
+une clarinette si♭). `sound.bank` désigne une banque de `crates/chantepart-core/sons`
+et `sound.shift` le décalage de registre. Les tests vérifient la cohérence du profil.
+
+Les banques sont préparées par `scripts/sons.py` à partir d'enregistrements libres.
 
 ## Développer
 

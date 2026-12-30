@@ -21,6 +21,8 @@ auteurs de Kim Vocal 2.
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT |
 | [Verovio](https://github.com/rism-digital/verovio) | LGPL-3.0 |
 | [WebKitGTK](https://webkitgtk.org), [GTK](https://gtk.org), [GStreamer](https://gstreamer.freedesktop.org), PulseAudio (version Linux) | LGPL |
+| [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) (Versilian Studios) : sons des instruments, rognés, égalisés et bouclés | CC0 1.0 |
+| Saxophone de [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) (N. Brosowsky, d'après Karoryfer Samples), rogné, égalisé et bouclé | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | Police Leipzig (Verovio) | SIL OFL 1.1 |
 | Polices Liberation Serif | SIL OFL 1.1 |
 | Police DejaVu Serif | licence DejaVu (Bitstream Vera) |
