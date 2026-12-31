@@ -417,7 +417,10 @@ fn describe(
     ] {
         drop_echo(&mut score, text.map_or("", String::as_str));
     }
-    issues.extend(score.child("part").map(check::inspect).unwrap_or_default());
+    if let Some(part) = score.child_mut("part") {
+        split::tidy(part);
+        issues.extend(check::inspect(part));
+    }
     issues.sort_by_key(|i| i.measure);
     identify(&mut score);
     Part {

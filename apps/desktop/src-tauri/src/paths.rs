@@ -17,11 +17,14 @@ pub fn data_dir(app: &AppHandle) -> Result<PathBuf, Box<dyn std::error::Error>> 
     Ok(dir)
 }
 
-/// Dossier d'où l'application a été lancée. Une AppImage change de dossier avant de démarrer, et
-/// garde ici celui de départ.
+/// Dossier d'où l'application a été lancée. Une AppImage en change avant de démarrer ; celui de
+/// départ reste dans l'environnement.
 pub fn launch_dir() -> PathBuf {
-    std::env::var_os("OWD")
-        .filter(|_| std::env::var_os("APPDIR").is_some())
+    let mounted = std::env::var_os("APPDIR").is_some();
+    ["OWD", "PWD"]
+        .into_iter()
+        .filter(|_| mounted)
+        .find_map(std::env::var_os)
         .map(PathBuf::from)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default()

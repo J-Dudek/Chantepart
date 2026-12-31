@@ -345,6 +345,36 @@ fn restore(measure: &mut Element, state: State) {
     attributes.children = all.into_values().map(Node::Element).collect();
 }
 
+/// Retire les clés, armures et chiffrages redonnés sans changer, au début d'une page par exemple, et
+/// montre les portées que l'original cache quand elles se taisent.
+pub fn tidy(part: &mut Element) {
+    fn content(element: &Element) -> Vec<(String, String)> {
+        element
+            .elements()
+            .map(|e| (e.name.clone(), e.text()))
+            .collect()
+    }
+    let mut current: BTreeMap<(String, String), Vec<(String, String)>> = BTreeMap::new();
+    for measure in part.all_mut("measure") {
+        for attributes in measure.all_mut("attributes") {
+            for details in attributes.all_mut("staff-details") {
+                details.remove_attr("print-object");
+            }
+            attributes.retain(|e| match e.name.as_str() {
+                "key" | "time" | "clef" => {
+                    let number = e.attr("number").unwrap_or_default().to_owned();
+                    let new = content(e);
+                    let old = current.insert((e.name.clone(), number), new.clone());
+                    old != Some(new)
+                }
+                "staff-details" => e.elements().next().is_some(),
+                _ => true,
+            });
+        }
+        measure.retain(|e| e.name != "attributes" || e.elements().next().is_some());
+    }
+}
+
 /// Une partie par instrument d'un conducteur ; la partie telle quelle s'il n'y en a qu'un.
 fn by_instrument(mut excerpt: Excerpt) -> Vec<Found> {
     join_relays(&mut excerpt.score);
@@ -552,6 +582,31 @@ mod tests {
         assert!(first.find(&["attributes", "clef"]).is_some());
         assert!(!starts_page(first));
         assert_eq!(names::heading(second).part.as_deref(), Some("Clarinet 2"));
+    }
+
+    #[test]
+    fn retire_ce_qui_ne_change_rien() {
+        let again = "<attributes><key><fifths>0</fifths></key><clef><sign>F</sign><line>4</line>\
+                     </clef><staff-details print-object=\"no\"/></attributes>";
+        let same = "<attributes><clef><sign>F</sign><line>4</line></clef></attributes>";
+        let mut score = build(
+            "",
+            &[(
+                "Voice",
+                vec![
+                    START.to_owned() + &whole("C5"),
+                    again.to_owned() + &whole("D5"),
+                    same.to_owned() + &whole("E5"),
+                ],
+            )],
+        );
+        let part = score.child_mut("part").unwrap();
+        tidy(part);
+        let measures: Vec<_> = part.all("measure").collect();
+        assert!(measures[0].find(&["attributes", "key"]).is_some());
+        let second = measures[1].child("attributes").unwrap();
+        assert!(second.has("clef") && !second.has("key") && !second.has("staff-details"));
+        assert!(!measures[2].has("attributes"));
     }
 
     #[test]
