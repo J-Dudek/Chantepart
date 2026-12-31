@@ -161,11 +161,11 @@ jobs:
       matrix:
         include:
           - image: ubuntu:22.04
-            installe: apt-get update && apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 fontconfig
+            installe: apt-get update && apt-get install -y ca-certificates xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 fontconfig
           - image: ubuntu:26.04
-            installe: apt-get update && apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 fontconfig
+            installe: apt-get update && apt-get install -y ca-certificates xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 fontconfig
           - image: debian:12
-            installe: apt-get update && apt-get install -y xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 fontconfig
+            installe: apt-get update && apt-get install -y ca-certificates xvfb xauth xdotool imagemagick libegl1 libgl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 fontconfig
           - image: fedora:latest
             installe: dnf install -y xorg-x11-server-Xvfb xauth xdotool ImageMagick mesa-libEGL mesa-libGL mesa-libgbm alsa-lib harfbuzz fribidi fontconfig which findutils
     runs-on: ubuntu-24.04
