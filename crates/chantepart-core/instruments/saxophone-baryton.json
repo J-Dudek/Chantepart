@@ -2,32 +2,28 @@
   "id": "saxophone-baryton",
   "name": "Saxophone baryton",
   "family": "Saxophones",
+  "aliases": ["saxophone baryton", "sax baryton", "saxo baryton", "baritone sax", "baritone saxophone", "sax bar"],
   "transposition": 21,
   "clef": "G2",
   "levels": {
     "beginner": {
-      "range": [
-        62,
-        79
-      ],
+      "range": [62, 79],
       "maxAccidentals": 1
     },
     "intermediate": {
-      "range": [
-        60,
-        84
-      ],
+      "range": [60, 84],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        57,
-        89
-      ],
+      "range": [57, 89],
       "maxAccidentals": 7
     }
   },
   "centre": 70,
   "breath": true,
-  "sound": { "bank": "saxophone", "shift": -12, "program": 67 }
+  "sound": {
+    "bank": "saxophone",
+    "shift": -12,
+    "program": 67
+  }
 }

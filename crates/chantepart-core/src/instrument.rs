@@ -8,8 +8,10 @@ use crate::{Error, Result};
 
 const SOURCES: &[&str] = &[
     include_str!("../instruments/clarinette-sib.json"),
+    include_str!("../instruments/clarinette-mib.json"),
     include_str!("../instruments/clarinette-basse.json"),
     include_str!("../instruments/flute.json"),
+    include_str!("../instruments/piccolo.json"),
     include_str!("../instruments/flute-a-bec-soprano.json"),
     include_str!("../instruments/hautbois.json"),
     include_str!("../instruments/basson.json"),
@@ -18,10 +20,18 @@ const SOURCES: &[&str] = &[
     include_str!("../instruments/saxophone-tenor.json"),
     include_str!("../instruments/saxophone-baryton.json"),
     include_str!("../instruments/trompette-sib.json"),
+    include_str!("../instruments/trompette-ut.json"),
+    include_str!("../instruments/cornet-sib.json"),
+    include_str!("../instruments/bugle-sib.json"),
     include_str!("../instruments/cor-en-fa.json"),
+    include_str!("../instruments/cor-mib.json"),
     include_str!("../instruments/trombone.json"),
+    include_str!("../instruments/trombone-sib.json"),
     include_str!("../instruments/euphonium-sib.json"),
+    include_str!("../instruments/euphonium.json"),
     include_str!("../instruments/tuba.json"),
+    include_str!("../instruments/soubassophone.json"),
+    include_str!("../instruments/contrebasse-sib.json"),
     include_str!("../instruments/violon.json"),
     include_str!("../instruments/alto.json"),
     include_str!("../instruments/violoncelle.json"),
@@ -80,6 +90,9 @@ pub struct Instrument {
     pub id: String,
     pub name: String,
     pub family: String,
+    /// Noms sous lesquels on le trouve imprimé sur une partition, en minuscules et sans accents.
+    #[serde(default, skip_serializing)]
+    pub aliases: Vec<String>,
     /// Demi-tons entre le son réel et la note écrite.
     pub transposition: i32,
     pub clef: Clef,

@@ -6,18 +6,25 @@ import {
   Bootstrap,
   Engraving,
   ExportFormat,
+  Issue,
   MicLevel,
   ModelInfo,
   Note,
+  Opened,
   Paper,
+  Part,
   Patch,
+  Performance,
   Picked,
+  Playing,
   Progress,
   Score,
-  Session,
+  ScoreFormat,
   Settings,
   Track,
   View,
+  Wanted,
+  Wish,
 } from './model';
 
 /** Seul point de contact avec le moteur. */
@@ -31,25 +38,36 @@ export class Backend {
     return invoke('install_models');
   }
 
-  importModel(): Promise<ModelInfo[] | null> {
+  /** Installe le moteur de lecture des partitions. */
+  installEngine(): Promise<ModelInfo[]> {
+    return invoke('install_engine');
+  }
+
+  importModel(): Promise<{ models: ModelInfo[]; engine: ModelInfo[] } | null> {
     return invoke('import_model');
   }
 
-  pickFile(): Promise<Picked | null> {
-    return invoke('pick_file');
+  pickFile(wanted: Wanted): Promise<Picked | null> {
+    return invoke('pick_file', { wanted });
   }
 
-  openPicked(solo: boolean): Promise<Session> {
-    return invoke('open_picked', { solo });
+  /** Renonce aux fichiers choisis. */
+  unpick(): Promise<void> {
+    return invoke('unpick');
   }
 
-  /** Le morceau ouvert, une fois fini le traitement en cours. */
-  resume(): Promise<Session | null> {
+  /** `order` range les pages d'une partition, par leur rang dans la liste des fichiers. */
+  openPicked(solo: boolean, order: readonly number[]): Promise<Opened> {
+    return invoke('open_picked', { solo, order });
+  }
+
+  /** Le travail ouvert, une fois fini le traitement en cours. */
+  resume(): Promise<Opened | null> {
     return invoke('resume');
   }
 
   /** Rouvre le travail interrompu par l'arrêt de l'application. */
-  recover(): Promise<Session> {
+  recover(): Promise<Opened> {
     return invoke('recover');
   }
 
@@ -131,6 +149,48 @@ export class Backend {
   /** Un PDF par pupitre, dans un dossier choisi. */
   exportParts(parts: { score: Score; pages: string[] }[], paper: Paper): Promise<string | null> {
     return invoke('export_parts', { parts, paper });
+  }
+
+  // --- Partitions importées --------------------------------------------------
+
+  /** Page de l'original, en JPEG. */
+  async originalPage(page: number): Promise<Blob> {
+    return new Blob([await invoke<ArrayBuffer>('original_page', { page })], { type: 'image/jpeg' });
+  }
+
+  /** Copie de secours des parties corrigées. */
+  rememberParts(parts: readonly Part[], settings: unknown): Promise<void> {
+    return invoke('remember_parts', { parts, settings });
+  }
+
+  saveParts(parts: readonly Part[], settings: unknown, choose: boolean): Promise<boolean> {
+    return invoke('save_parts', { parts, settings, choose });
+  }
+
+  version(part: Part, wish: Wish): Promise<Part> {
+    return invoke('version', { part, wish });
+  }
+
+  inspect(xml: string): Promise<Issue[]> {
+    return invoke('inspect', { xml });
+  }
+
+  followPart(playing: Playing): Promise<Performance> {
+    return invoke('follow_part', { playing });
+  }
+
+  /** La partie jouée par son instrument : stéréo entrelacée. */
+  async performPart(playing: Playing): Promise<Int16Array> {
+    return new Int16Array(await invoke<ArrayBuffer>('perform_part', { playing }));
+  }
+
+  /** Une partie dans un fichier, ou plusieurs dans un dossier. Rend le nom choisi. */
+  exportScores(
+    outputs: readonly { part: Part; pages: string[] }[],
+    format: ScoreFormat,
+    paper: Paper,
+  ): Promise<string | null> {
+    return invoke('export_scores', { outputs, format, paper });
   }
 
   onLevel(handler: (level: MicLevel) => void): Promise<unknown> {

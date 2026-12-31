@@ -4,6 +4,7 @@ mod commands;
 mod paths;
 mod recorder;
 mod recovery;
+mod scores;
 mod state;
 mod system;
 
@@ -39,11 +40,14 @@ fn main() {
         .setup(|app| {
             let data = paths::data_dir(app.handle())?;
             let state = AppState::new(&data);
-            // « Ouvrir avec Chantepart » : le fichier est donné en argument.
-            if let Some(path) = std::env::args_os().nth(1).map(std::path::PathBuf::from)
-                && path.is_file()
-            {
-                state.open_at_start(path);
+            // « Ouvrir avec Chantepart » : les fichiers sont donnés en arguments.
+            let files: Vec<_> = std::env::args_os()
+                .skip(1)
+                .map(|file| paths::launch_dir().join(file))
+                .filter(|p| p.is_file())
+                .collect();
+            if !files.is_empty() {
+                state.open_at_start(files);
             }
             app.manage(state);
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default());
@@ -75,11 +79,9 @@ fn main() {
                     }
                     DragDropEvent::Drop { paths, .. } => {
                         let _ = window.emit("drag", false);
-                        // Le chemin reste ici : l'interface ne reçoit que le nom du fichier.
-                        if let Some(path) = paths.first() {
-                            let picked = window.state::<AppState>().pick(path.clone());
-                            let _ = window.emit("dropped", picked);
-                        }
+                        // Les chemins restent ici : l'interface ne reçoit que les noms.
+                        let picked = window.state::<AppState>().pick(paths.clone());
+                        let _ = window.emit("dropped", picked);
                     }
                     _ => {}
                 }
@@ -90,6 +92,7 @@ fn main() {
             commands::install_models,
             commands::import_model,
             commands::pick_file,
+            commands::unpick,
             commands::open_picked,
             commands::cancel,
             commands::resume,
@@ -108,6 +111,15 @@ fn main() {
             commands::find_lyrics,
             commands::record_start,
             commands::record_stop,
+            scores::install_engine,
+            scores::original_page,
+            scores::remember_parts,
+            scores::save_parts,
+            scores::version,
+            scores::inspect,
+            scores::follow_part,
+            scores::perform_part,
+            scores::export_scores,
         ])
         .run(tauri::generate_context!())
         .expect("démarrage de Chantepart");

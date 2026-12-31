@@ -1,16 +1,19 @@
 # Chantepart
 
-Du chant enregistré à la partition. Chantepart écoute un morceau, en isole la voix et écrit la mélodie
-pour votre instrument, en trois niveaux de difficulté.
+Un morceau ou une partition imprimée, écrits pour votre instrument et votre niveau.
 
-Application de bureau portable pour Windows et Linux. Tout se passe sur l'ordinateur : aucun morceau
-n'est envoyé sur Internet.
+- **Depuis un morceau**, Chantepart isole la voix et écrit la mélodie, en trois niveaux de difficulté.
+- **Depuis une partition** (PDF, scan ou photo), il relit la musique, vous aide à la corriger, la transpose,
+  la simplifie et la remet en page.
 
-## Ce que fait l'application
+Application de bureau portable pour Windows et Linux. Tout se passe sur l'ordinateur : ni morceau ni
+partition ne sont envoyés sur Internet.
+
+## Depuis un morceau
 
 - **Entrée** : MP3, WAV, FLAC, OGG, M4A ou AIFF, 15 minutes au plus, ou un chant pris au micro.
-- **18 instruments** : clarinettes, flûtes, hautbois, basson, saxophones, trompette, cor, trombone,
-  euphonium, tuba, violon, alto, violoncelle. La transposition, la clé et la tessiture sont gérées.
+- **28 instruments** : clarinettes, flûtes, hautbois, basson, saxophones, trompettes, cornet, bugle, cors,
+  trombones, euphoniums, tubas et contrebasses, violon, alto, violoncelle. La transposition, la clé et la tessiture sont gérées.
 - **3 niveaux**
 
   | | Débutant | Intermédiaire | Expert |
@@ -55,6 +58,34 @@ quand le chant est rapide : chaque syllabe se corrige sous sa note, avec un tire
 **Accords.** Seuls les accords majeurs et mineurs sont reconnus. Ils viennent de l'accompagnement : une voix
 seule n'en donne pas.
 
+## Depuis une partition
+
+- **Entrée** : PDF, JPEG, PNG, TIFF, WebP, BMP ou GIF, 40 pages au plus, et MusicXML. Plusieurs photos
+  forment les pages d'une même partition.
+- **Nettoyage** : ombres, page de biais, tournée ou gondolée, lignes trop pâles. Chaque page est remise à plat
+  avant d'être lue.
+- **Lecture** par [Audiveris](https://github.com/Audiveris/audiveris) : notes, rythmes, nuances, articulations,
+  reprises, silences comptés, titre et instrument. Un fichier qui contient plusieurs parties est découpé, une
+  partie par instrument.
+- **Contrôle** : les mesures dont la durée ne tombe pas juste sont relues, puis signalées en rouge. Un clic
+  montre la même mesure sur l'original, à côté.
+- **Correction** : hauteur, durée, altérations, accords, ajout et retrait de notes ou de mesures, armure,
+  chiffrage, silences à compter.
+- **Transposition** vers les 28 instruments, et **simplification** de la mélodie selon les trois niveaux. Chaque
+  version s'ajoute à côté de l'original, qui ne change pas.
+- **Écoute** avec le son de l'instrument, reprises, nuances et points d'orgue compris.
+- **Mise en page** en A4, A5 ou pour lyre : taille des portées, espace entre les lignes, mesures par ligne, ou
+  tout sur une seule page.
+- **Export** en PDF, MusicXML, MIDI et WAV, partie par partie ou toutes d'un coup.
+
+Sur nos pages d'essai, environ 98 notes sur 100 sont exactes avec un scan net et 94 avec une photo ordinaire.
+Avec une photo floue, très penchée ou d'une page gondolée, on peut tomber à 65 : mieux vaut alors la reprendre,
+bien à plat et bien éclairée. Les
+partitions manuscrites et les tablatures ne sont pas prises en charge.
+
+Le moteur de lecture (116 Mo) est téléchargé à la première partition. Il demande un ordinateur 64 bits à
+processeur Intel ou AMD. Comptez une demi-minute par page.
+
 ## Installer
 
 Il n'y a rien à installer ni à compiler. Téléchargez l'archive de votre système sur la
@@ -69,14 +100,17 @@ Il n'y a rien à installer ni à compiler. Téléchargez l'archive de votre syst
 Prévoyez 4 Go de mémoire vive libre. Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ
 3 minutes d'analyse.
 
-Au premier lancement, l'application télécharge ses deux modèles d'analyse (112 Mo) et vérifie leur
-empreinte. Sur un poste sans accès à GitHub, ils peuvent être importés à la main.
+Au premier morceau, l'application télécharge ses deux modèles d'analyse (112 Mo) ; à la première partition, le
+moteur de lecture (116 Mo). Leur empreinte est vérifiée. Sur un poste sans accès à GitHub, ces fichiers peuvent
+être importés à la main.
 
 **Données.** Tant que `portable.txt` est à côté du programme, tout est rangé dans `donnees-chantepart`, au
 même endroit. Sous Linux, ce dossier est déjà à côté de l'AppImage ; sans lui, tout irait dans votre dossier
 personnel.
 
-## Raccourcis de l'éditeur
+## Raccourcis
+
+Pour un morceau :
 
 | Touche | Action |
 |---|---|
@@ -89,6 +123,17 @@ personnel.
 | Ctrl+Z, Ctrl+Y | annuler, rétablir |
 | Espace | écouter, arrêter |
 | Ctrl+S (avec Maj) | enregistrer (sous un autre nom) |
+
+Pour une partition, comme dans MuseScore :
+
+| Touche | Action |
+|---|---|
+| ← → | note précédente, suivante |
+| ↑ ↓ (avec Ctrl) | un degré (une octave) |
+| 7, 6, 5, 4, 3, 2 | ronde, blanche, noire, croche, double, triple croche |
+| . | pointer |
+| + ou Inser, 0 | ajouter une note, un silence |
+| Suppr | remplacer par un silence, puis le retirer |
 
 ## Comment ça marche
 
@@ -104,11 +149,22 @@ personnel.
    [Parakeet TDT](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
 8. **Gravure** par [Verovio](https://www.verovio.org).
 
+Pour une partition imprimée :
+
+1. **Pages** : lecture du PDF (hayro) ou de l'image, retrait des ombres, repérage des portées et redressement de la
+   page le long de leurs lignes.
+2. **Notes** : Audiveris, lancé comme un programme à part, avec Tesseract pour les textes. Les pages douteuses
+   sont relues sur une image un peu différente, et les mesures justes de cette seconde lecture complètent la
+   première.
+3. **Remise en ordre** : réparations, silences comptés, en-tête, découpage en parties, contrôle des durées.
+4. **Version simplifiée** : la mélodie passe par le même arrangement que celle d'un morceau.
+
 | Dossier | Contenu |
 |---|---|
 | `crates/chantepart-core` | le moteur, en Rust |
 | `crates/chantepart-core/instruments` | un fichier JSON par instrument |
 | `crates/chantepart-core/sons` | les sons d'instruments |
+| `crates/chantepart-sheets` | la lecture des partitions imprimées |
 | `crates/chantepart-cli` | la ligne de commande |
 | `apps/desktop` | l'application (Tauri 2, Angular, design-j6n) |
 
@@ -150,6 +206,7 @@ En ligne de commande :
 export ORT_DYLIB_PATH=apps/desktop/src-tauri/lib/libonnxruntime.so
 cargo run --release -p chantepart-cli -- install
 cargo run --release -p chantepart-cli -- convert chanson.mp3 -i saxophone-alto -o sortie
+cargo run --release -p chantepart-cli -- lire page1.jpg page2.jpg -o sortie
 ```
 
 Pousser une étiquette `v1.2.3` publie les versions Windows et Linux avec leurs empreintes.

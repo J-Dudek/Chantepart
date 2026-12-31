@@ -19,18 +19,16 @@ describe('temps et positions', () => {
     expect(seconds({ beats: [], compound: false }, 12)).toBe(0);
   });
 
-  it('retrouve la note qui sonne, en sons réels', () => {
-    const base = { slur: false, breath: false, pitch: 62 };
+  it('retrouve la note qui sonne', () => {
     const score = {
       beats,
       compound: false,
       notes: [
-        { id: 1, start: 0, duration: 12, ...base },
-        { id: 2, start: 24, duration: 12, ...base },
+        { id: 1, start: 0, duration: 12 },
+        { id: 2, start: 24, duration: 12 },
       ],
     } as unknown as Score;
-    const notes = timeline(score, 2);
-    expect(notes[0]?.pitch).toBe(60);
+    const notes = timeline(score);
     expect(sounding(notes, 0.2)).toBeNull();
     expect(sounding(notes, 0.7)).toBe(1);
     expect(sounding(notes, 1.2)).toBeNull();

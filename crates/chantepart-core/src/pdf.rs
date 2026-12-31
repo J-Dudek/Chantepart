@@ -181,7 +181,11 @@ fn write_runs(out: &mut String, text: roxmltree::Node) {
                 } else {
                     "normal"
                 },
-                if italic { "italic" } else { "normal" },
+                if italic || inherited("font-style") == Some("italic") {
+                    "italic"
+                } else {
+                    "normal"
+                },
             );
         }
         let music = inherited("font-family") == Some("Leipzig");

@@ -2,32 +2,28 @@
   "id": "trombone",
   "name": "Trombone",
   "family": "Cuivres",
+  "aliases": ["trombone", "tbn", "trb", "posaune"],
   "transposition": 0,
   "clef": "F4",
   "levels": {
     "beginner": {
-      "range": [
-        46,
-        58
-      ],
+      "range": [46, 58],
       "maxAccidentals": 1
     },
     "intermediate": {
-      "range": [
-        43,
-        65
-      ],
+      "range": [43, 65],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        40,
-        70
-      ],
+      "range": [40, 70],
       "maxAccidentals": 7
     }
   },
   "centre": 55,
   "breath": true,
-  "sound": { "bank": "trombone", "shift": 0, "program": 57 }
+  "sound": {
+    "bank": "trombone",
+    "shift": 0,
+    "program": 57
+  }
 }

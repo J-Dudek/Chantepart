@@ -8,6 +8,7 @@ import {
   MicLevel,
   ModelInfo,
   Note,
+  Opened,
   Paper,
   Patch,
   Picked,
@@ -16,19 +17,15 @@ import {
   Session,
   Settings,
   View,
+  Wanted,
 } from './model';
 import { between, twins } from './edit';
 import { Engraver } from './engraver';
+import { Messages, message } from './messages';
 import { Player } from './player';
+import { Desk } from './sheet/desk';
 
-export type Phase = 'loading' | 'setup' | 'home' | 'working' | 'editor';
-
-export interface Question {
-  title: string;
-  text: string;
-  accept: string;
-  resolve: (answer: boolean) => void;
-}
+export type Phase = 'loading' | 'setup' | 'home' | 'working' | 'editor' | 'sheet';
 
 export const DEFAULTS: Settings = {
   instrument: 'clarinette-sib',
@@ -46,26 +43,32 @@ const HISTORY = 200;
 const REMEMBER = 400;
 const CANCELLED = 'Opération annulée.';
 
-const message = (error: unknown): string =>
-  typeof error === 'string' ? error : error instanceof Error ? error.message : String(error);
-
 /** État de l'application et enchaînement des écrans. */
 @Injectable({ providedIn: 'root' })
 export class Store {
   private readonly backend = inject(Backend);
   private readonly engraver = inject(Engraver);
   private readonly player = inject(Player);
+  private readonly messages = inject(Messages);
+  private readonly desk = inject(Desk);
 
   readonly phase = signal<Phase>('loading');
   readonly version = signal('');
   readonly instruments = signal<Instrument[]>([]);
+  /** Modèles d'analyse des morceaux et moteur de lecture des partitions encore à installer. */
   readonly missing = signal<ModelInfo[]>([]);
+  readonly engine = signal<ModelInfo[]>([]);
+  readonly readsScores = signal(true);
+  /** Ce que l'on s'apprête à installer. */
+  readonly need = signal<'song' | 'score'>('song');
   readonly picked = signal<Picked | null>(null);
+  /** Pages gardées, dans l'ordre voulu, par leur rang parmi les fichiers choisis. */
+  readonly order = signal<readonly number[]>([]);
   readonly dragging = signal(false);
   readonly progress = signal<Progress | null>(null);
-  readonly error = signal('');
-  readonly info = signal('');
-  readonly question = signal<Question | null>(null);
+  readonly error = this.messages.error;
+  readonly info = this.messages.info;
+  readonly question = this.messages.question;
   /** Titre d'un travail interrompu par l'arrêt de l'application. */
   readonly interrupted = signal<string | null>(null);
 
@@ -80,7 +83,7 @@ export class Store {
   /** Corriger d'un coup toutes les boucles du morceau. */
   readonly everyLoop = signal(false);
   readonly dirty = signal(false);
-  readonly busy = signal(false);
+  readonly busy = this.messages.busy;
 
   /** Corrections, dans l'ordre. Elles survivent aux changements d'instrument ou de rythme. */
   readonly patches = signal<readonly Patch[]>([]);
@@ -89,6 +92,14 @@ export class Store {
   readonly canUndo = computed(() => this.past().length > 0);
   readonly canRedo = computed(() => this.future().length > 0);
 
+  /** Instruments rangés par famille. */
+  readonly families = computed(() => {
+    const groups = new Map<string, Instrument[]>();
+    for (const instrument of this.instruments()) {
+      groups.set(instrument.family, [...(groups.get(instrument.family) ?? []), instrument]);
+    }
+    return [...groups].map(([name, instruments]) => ({ name, instruments }));
+  });
   readonly instrument = computed(() => this.instruments().find((i) => i.id === this.settings().instrument));
   readonly selectedNotes = computed(() => {
     const ids = new Set(this.selection());
@@ -142,6 +153,8 @@ export class Store {
       this.version.set(boot.version);
       this.instruments.set(boot.instruments);
       this.missing.set(boot.missing);
+      this.engine.set(boot.engine);
+      this.readsScores.set(boot.readsScores);
       this.lyrics = { model: boot.lyrics, ready: boot.hasLyrics };
       await Promise.all([
         this.backend.onProgress((p) => this.progress.set(p)),
@@ -150,19 +163,23 @@ export class Store {
         this.backend.onDropped((p) => void this.choose(p)),
         this.backend.onClose(() => this.mayClose()),
       ]);
-      this.phase.set(boot.missing.length ? 'setup' : 'home');
+      this.phase.set('home');
       this.interrupted.set(boot.interrupted);
       if (boot.pending) {
         await this.work('home', async () => {
-          const session = await this.backend.resume();
-          if (session) {
-            await this.enter(session);
+          const opened = await this.backend.resume();
+          if (opened) {
+            await this.enter(opened);
           }
         });
         return;
       }
       if (boot.picked) {
         await this.choose(boot.picked);
+        // « Ouvrir avec Chantepart » : une partition est lue sans autre question.
+        if (this.picked()?.kind === 'pages') {
+          await this.open(false);
+        }
       }
     } catch (error) {
       this.error.set(message(error));
@@ -172,30 +189,57 @@ export class Store {
   // --- Modèles -------------------------------------------------------------
 
   async install(): Promise<void> {
-    await this.work('setup', async () => this.installed(await this.backend.installModels()));
+    await this.work('setup', async () => {
+      if (this.need() === 'song') {
+        this.missing.set(await this.backend.installModels());
+      } else {
+        this.engine.set(await this.backend.installEngine());
+      }
+    });
+    await this.installed();
   }
 
   async importModel(): Promise<void> {
     await this.work('setup', async () => {
       const missing = await this.backend.importModel();
       if (missing) {
-        this.installed(missing);
+        this.missing.set(missing.models);
+        this.engine.set(missing.engine);
       }
     });
+    await this.installed();
   }
 
-  private installed(missing: ModelInfo[]): void {
-    this.missing.set(missing);
-    if (!missing.length) {
-      this.phase.set('home');
+  /** Reprend là où l'installation a interrompu l'utilisateur. */
+  private async installed(): Promise<void> {
+    if (this.error() || this.lacks(this.need())) {
+      return;
     }
+    this.phase.set('home');
+    if (this.need() === 'score' && this.picked()) {
+      await this.open(false);
+    }
+  }
+
+  private lacks(need: 'song' | 'score'): boolean {
+    return (need === 'song' ? this.missing() : this.engine()).length > 0;
+  }
+
+  /** Vrai si l'installation doit passer d'abord ; l'écran s'affiche alors. */
+  private mustInstall(need: 'song' | 'score'): boolean {
+    if (!this.lacks(need)) {
+      return false;
+    }
+    this.need.set(need);
+    this.phase.set('setup');
+    return true;
   }
 
   // --- Ouverture -----------------------------------------------------------
 
-  async browse(): Promise<void> {
+  async browse(wanted: Wanted): Promise<void> {
     try {
-      const picked = await this.backend.pickFile();
+      const picked = await this.backend.pickFile(wanted);
       if (picked) {
         await this.choose(picked);
       }
@@ -204,34 +248,63 @@ export class Store {
     }
   }
 
-  /** Un projet s'ouvre aussitôt ; un morceau attend le choix du type d'analyse. */
+  /**
+   * Un projet ou un MusicXML s'ouvre aussitôt ; un morceau attend le choix du type d'analyse,
+   * et des pages attendent les suivantes.
+   */
   async choose(picked: Picked): Promise<void> {
     if (this.phase() === 'working' || this.phase() === 'loading' || this.recording()) {
       return;
     }
     if (picked.kind === 'unsupported') {
-      this.error.set(`« ${picked.name} » n’est ni un morceau ni un projet Chantepart.`);
-      return;
-    }
-    if (picked.kind === 'audio' && this.missing().length) {
-      this.error.set('Installez d’abord les modèles d’analyse.');
+      const name = picked.names[0] ?? 'Ce fichier';
+      this.error.set(`« ${name} » n’est ni un morceau, ni une partition, ni un projet Chantepart.`);
       return;
     }
     if (!(await this.leaveSession())) {
       return;
     }
     this.error.set('');
+    const known = this.picked()?.kind === 'pages' ? this.picked()!.names.length : 0;
+    const all = picked.names.map((_, i) => i);
+    const kept = this.order().filter((i) => i < known);
+    const fresh = all.slice(known);
+    this.order.set([...kept, ...(fresh.length ? fresh : all.filter((i) => !kept.includes(i)))]);
     this.picked.set(picked);
     this.phase.set('home');
-    if (picked.kind === 'project') {
+    if (picked.kind === 'project' || picked.kind === 'musicXml') {
       await this.open(false);
+    } else if (picked.kind === 'audio') {
+      this.mustInstall('song');
     }
+  }
+
+  /** Renonce aux fichiers choisis. */
+  async unpick(): Promise<void> {
+    this.picked.set(null);
+    this.order.set([]);
+    this.phase.set('home');
+    await this.backend.unpick();
+  }
+
+  removePage(rank: number): void {
+    this.order.update((order) => order.filter((_, i) => i !== rank));
+    if (!this.order().length) {
+      void this.unpick();
+    }
+  }
+
+  /** Avance une page d'un rang. */
+  raisePage(rank: number): void {
+    this.order.update((order) =>
+      order.map((page, i) => (i === rank - 1 ? order[rank]! : i === rank ? order[rank - 1]! : page)),
+    );
   }
 
   // --- Micro ---------------------------------------------------------------
 
   async record(): Promise<void> {
-    if (this.missing().length || !(await this.leaveSession())) {
+    if (!(await this.leaveSession()) || this.mustInstall('song')) {
       return;
     }
     this.error.set('');
@@ -250,6 +323,7 @@ export class Store {
       const picked = await this.backend.stopRecording(keep);
       if (picked) {
         this.picked.set(picked);
+        this.order.set([0]);
         await this.open(true);
       }
     } catch (error) {
@@ -258,9 +332,16 @@ export class Store {
   }
 
   async open(solo: boolean): Promise<void> {
+    if (this.picked()?.kind === 'pages' && this.mustInstall('score')) {
+      return;
+    }
     await this.work('home', async () => {
-      await this.enter(await this.backend.openPicked(solo));
+      await this.enter(await this.backend.openPicked(solo, this.order()));
     });
+    // Un projet illisible ne reste pas proposé.
+    if (this.phase() === 'home' && this.picked()?.kind !== 'audio' && this.picked()?.kind !== 'pages') {
+      await this.unpick();
+    }
   }
 
   /** Rouvre le travail interrompu par l'arrêt de l'application. */
@@ -274,11 +355,21 @@ export class Store {
     await this.backend.leave();
   }
 
-  /** Affiche un morceau analysé ou rouvert. */
-  private async enter(session: Session): Promise<void> {
+  /** Affiche ce qui vient d'être analysé, lu ou rouvert. */
+  private async enter(opened: Opened): Promise<void> {
     this.player.reset();
     this.interrupted.set(null);
     this.picked.set(null);
+    this.order.set([]);
+    if (opened.kind === 'score') {
+      this.desk.open(opened.view);
+      this.phase.set('sheet');
+    } else {
+      await this.enterSong(opened.view);
+    }
+  }
+
+  private async enterSong(session: Session): Promise<void> {
     this.dirty.set(false);
     this.session.set(session);
     this.patches.set(session.patches);
@@ -314,11 +405,18 @@ export class Store {
     }
   }
 
+  /** Du travail serait perdu en quittant. */
+  private get unsaved(): boolean {
+    return this.session() ? this.dirty() : this.desk.dirty();
+  }
+
   private async leaveSession(): Promise<boolean> {
-    if (this.session() && this.dirty()) {
+    if (this.unsaved) {
       const leave = await this.ask({
-        title: 'Quitter ce morceau sans l’enregistrer ?',
-        text: 'L’analyse et vos corrections seront perdues.',
+        title: this.session()
+          ? 'Quitter ce morceau sans l’enregistrer ?'
+          : 'Quitter cette partition sans l’enregistrer ?',
+        text: `${this.session() ? 'L’analyse' : 'La lecture'} et vos corrections seront perdues.`,
         accept: 'Quitter sans enregistrer',
       });
       if (!leave) {
@@ -337,13 +435,13 @@ export class Store {
       }
       await this.discard();
     }
-    if (this.session()) {
+    if (this.session() || this.desk.sheet()) {
       await this.backend.leave();
     }
     this.player.reset();
     this.session.set(null);
     this.score.set(null);
-    this.picked.set(null);
+    this.desk.close();
     this.dirty.set(false);
     return true;
   }
@@ -640,20 +738,16 @@ export class Store {
   // --- Outils --------------------------------------------------------------
 
   answer(value: boolean): void {
-    this.question()?.resolve(value);
-    this.question.set(null);
+    this.messages.answer(value);
   }
 
-  private ask(question: Omit<Question, 'resolve'>): Promise<boolean> {
-    this.answer(false);
-    return new Promise((resolve) => this.question.set({ ...question, resolve }));
-  }
+  private readonly ask = this.messages.ask.bind(this.messages);
 
   private mayClose(): boolean {
     if (this.recording()) {
       void this.stopRecording(false);
     }
-    if (!this.dirty()) {
+    if (!this.unsaved) {
       return true;
     }
     void this.leaveSession().then((leave) => {
@@ -681,19 +775,5 @@ export class Store {
     }
   }
 
-  private async quietly(task: () => Promise<void>): Promise<void> {
-    if (this.busy()) {
-      return;
-    }
-    this.busy.set(true);
-    this.error.set('');
-    this.info.set('');
-    try {
-      await task();
-    } catch (error) {
-      this.error.set(message(error));
-    } finally {
-      this.busy.set(false);
-    }
-  }
+  private readonly quietly = this.messages.quietly.bind(this.messages);
 }

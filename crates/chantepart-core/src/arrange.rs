@@ -113,6 +113,14 @@ pub fn arrange(analysis: &Analysis, options: &Options, patches: &[Patch]) -> Res
 fn rhythm_of(analysis: &Analysis, options: &RhythmOptions) -> Rhythm {
     /// Avance nécessaire pour l'emporter sur les accents.
     const MARGIN: f32 = 0.12;
+    if let Some(written) = &analysis.written {
+        let span = written.beats[written.beats.len() - 1] - written.beats[0];
+        return Rhythm {
+            tempo: 60.0 * (written.beats.len() - 1) as f32 / span,
+            meter: options.meter.unwrap_or(written.meter),
+            beats: written.beats.clone(),
+        };
+    }
     let rhythm = rhythm::track(&analysis.envelopes, options);
     if options.meter.is_some() {
         return rhythm;
@@ -165,8 +173,10 @@ fn arrange_on(
     let compound = options
         .rhythm
         .compound
+        .or_else(|| analysis.written.as_ref().map(|w| w.compound))
         .unwrap_or_else(|| is_compound(&voice, &rhythm));
-    if compound && options.rhythm.meter.is_none() && rhythm.meter == 4 {
+    if compound && options.rhythm.meter.is_none() && rhythm.meter == 4 && analysis.written.is_none()
+    {
         // Le 6/8 se lit mieux que le 12/8, et ses barres tombent aux mêmes endroits.
         rhythm.meter = 2;
     }
@@ -849,6 +859,7 @@ pub(crate) mod tests {
             chromas: Vec::new(),
             loop_period: None,
             words: Vec::new(),
+            written: None,
         }
     }
 

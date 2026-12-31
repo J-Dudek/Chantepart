@@ -2,32 +2,28 @@
   "id": "clarinette-sib",
   "name": "Clarinette si♭",
   "family": "Clarinettes",
+  "aliases": ["clarinette", "clarinet", "clar", "cl", "klarinette", "clarinetto"],
   "transposition": 2,
   "clef": "G2",
   "levels": {
     "beginner": {
-      "range": [
-        52,
-        69
-      ],
+      "range": [52, 69],
       "maxAccidentals": 1
     },
     "intermediate": {
-      "range": [
-        52,
-        84
-      ],
+      "range": [52, 84],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        52,
-        91
-      ],
+      "range": [52, 91],
       "maxAccidentals": 7
     }
   },
   "centre": 65,
   "breath": true,
-  "sound": { "bank": "clarinette", "shift": 0, "program": 71 }
+  "sound": {
+    "bank": "clarinette",
+    "shift": 0,
+    "program": 71
+  }
 }

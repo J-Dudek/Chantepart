@@ -1,0 +1,29 @@
+{
+  "id": "bugle-sib",
+  "name": "Bugle si♭",
+  "family": "Cuivres",
+  "aliases": ["bugle", "flugelhorn", "fluegelhorn", "bgl"],
+  "transposition": 2,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 72],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [57, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [54, 84],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 67,
+  "breath": true,
+  "sound": {
+    "bank": "trompette",
+    "shift": -3,
+    "program": 56
+  }
+}

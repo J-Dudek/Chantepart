@@ -6,14 +6,27 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   viewChild,
 } from '@angular/core';
 import { Engraver } from '../core/engraver';
-import { Player } from '../core/player';
-import { Store } from '../core/store';
+import { Messages } from '../core/messages';
 
-/** Partition gravée, cliquable, avec suivi de lecture. */
+const SIGNS = 'g.note, g.rest, g.mRest';
+/** Distance, en points, où un clic vaut pour le signe voisin. */
+const CLOSE = 8;
+
+/** Signe touché, ou à côté des signes. */
+export interface Pick {
+  id: string | null;
+  mode: 'one' | 'range' | 'toggle';
+}
+
+/**
+ * Partition gravée, cliquable, avec suivi de lecture. Les notes sont désignées par le début de
+ * leur identifiant : une note tenue par-dessus une barre est dessinée en plusieurs morceaux.
+ */
 @Component({
   selector: 'app-score-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,13 +51,14 @@ import { Store } from '../core/store';
       width: 100%;
       height: auto;
     }
-    .sheet ::ng-deep g.note {
+    .sheet ::ng-deep :is(g.note, g.rest, g.mRest) {
       cursor: pointer;
     }
-    .sheet ::ng-deep g.note:hover {
-      color: #2c7a4b;
-      fill: #2c7a4b;
+    .sheet ::ng-deep g.wrong {
+      color: #b42318;
+      fill: #b42318;
     }
+    .sheet ::ng-deep :is(g.note, g.rest, g.mRest):hover,
     .sheet ::ng-deep g.playing {
       color: #2c7a4b;
       fill: #2c7a4b;
@@ -57,13 +71,27 @@ import { Store } from '../core/store';
       color: #c2410c;
       fill: #c2410c;
     }
+    /* Dans une mesure fausse, déjà rouge, la note choisie passe au bleu. */
+    .sheet ::ng-deep g.wrong g.selected {
+      color: #1d4ed8;
+      fill: #1d4ed8;
+    }
   `,
 })
 export class ScoreView {
+  readonly xml = input.required<string>();
   readonly zoom = input(1);
+  readonly selected = input<readonly string[]>([]);
+  /** Autres notes que touchera la correction. */
+  readonly twins = input<readonly string[]>([]);
+  /** Notes dont la mesure est fausse. */
+  readonly wrong = input<readonly string[]>([]);
+  readonly playing = input<string | null>(null);
+  /** Note à garder sous les yeux. */
+  readonly cursor = input<string | null>(null);
+  readonly picked = output<Pick>();
 
-  private readonly store = inject(Store);
-  private readonly player = inject(Player);
+  private readonly messages = inject(Messages);
   private readonly engraver = inject(Engraver);
   private readonly sheet = viewChild.required<ElementRef<HTMLElement>>('sheet');
   private readonly width = signal(0);
@@ -83,21 +111,24 @@ export class ScoreView {
     inject(DestroyRef).onDestroy(() => observer.disconnect());
 
     effect(() => {
-      const [xml, width, zoom] = [this.store.engraving().xml, this.width(), this.zoom()];
+      const [xml, width, zoom] = [this.xml(), this.width(), this.zoom()];
       if (xml && width > 100) {
         void this.draw(xml, width, zoom);
       }
     });
     effect(() => {
       this.drawn();
-      const { selection, targets, cursor } = this.store;
-      this.mark('twin', targets());
-      this.mark('selected', selection());
-      this.reveal(cursor());
+      this.mark('wrong', this.wrong(), 'g.measure');
     });
     effect(() => {
       this.drawn();
-      const note = this.player.note();
+      this.mark('twin', this.twins());
+      this.mark('selected', this.selected());
+      this.reveal(this.cursor());
+    });
+    effect(() => {
+      this.drawn();
+      const note = this.playing();
       this.mark('playing', note === null ? [] : [note]);
       this.reveal(note);
     });
@@ -118,7 +149,7 @@ export class ScoreView {
       this.sheet().nativeElement.replaceChildren(document.importNode(parsed, true));
       this.drawn.update((n) => n + 1);
     } catch (error) {
-      this.store.error.set(error instanceof Error ? error.message : String(error));
+      this.messages.fail(error);
     } finally {
       if (turn === this.turn) {
         this.rendering.set(false);
@@ -126,21 +157,21 @@ export class ScoreView {
     }
   }
 
-  /** Dessins d'une note : plusieurs quand elle est tenue par-dessus une barre. */
-  private pieces(id: number): NodeListOf<Element> {
-    // Un passage répété n'est écrit qu'une fois.
-    const written = this.store.engraving().passes[id] ?? id;
-    return this.sheet().nativeElement.querySelectorAll(`g.note[id^="n${written}-"]`);
+  private pieces(id: string): Element[] {
+    // Les identifiants sont faits de lettres, de chiffres et de tirets.
+    return [...this.sheet().nativeElement.querySelectorAll(`g[id="${id}"], g.note[id^="${id}-"]`)];
   }
 
-  private mark(name: string, ids: readonly number[]): void {
+  private mark(name: string, ids: readonly string[], around?: string): void {
     const { nativeElement } = this.sheet();
     nativeElement.querySelectorAll(`.${name}`).forEach((e) => e.classList.remove(name));
-    ids.forEach((id) => this.pieces(id).forEach((e) => e.classList.add(name)));
+    ids.forEach((id) =>
+      this.pieces(id).forEach((e) => (around ? e.closest(around) : e)?.classList.add(name)),
+    );
   }
 
   /** Amène une note sous les yeux. */
-  private reveal(id: number | null): void {
+  private reveal(id: string | null): void {
     const first = id === null ? undefined : this.pieces(id)[0];
     if (first) {
       const box = first.getBoundingClientRect();
@@ -152,15 +183,27 @@ export class ScoreView {
     }
   }
 
+  /** Signe tout proche du clic : une blanche est creuse, et un soupir bien fin. */
+  private nearest({ clientX, clientY }: MouseEvent): Element | null {
+    let [best, least]: [Element | null, number] = [null, CLOSE];
+    for (const sign of this.sheet().nativeElement.querySelectorAll(SIGNS)) {
+      const box = (sign.querySelector('.notehead') ?? sign).getBoundingClientRect();
+      const distance = Math.hypot(
+        Math.max(box.left - clientX, 0, clientX - box.right),
+        Math.max(box.top - clientY, 0, clientY - box.bottom),
+      );
+      if (distance < least) {
+        [best, least] = [sign, distance];
+      }
+    }
+    return best;
+  }
+
   protected pick(event: MouseEvent): void {
     // Le clavier agit ensuite sur la partition, et non sur le dernier réglage touché.
     this.sheet().nativeElement.closest<HTMLElement>('.scroll')?.focus({ preventScroll: true });
-    const note = (event.target as Element).closest('g.note');
-    const id = note && /^n(\d+)-/.exec(note.id)?.[1];
+    const id = ((event.target as Element).closest(SIGNS) ?? this.nearest(event))?.id ?? null;
     const mode = event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : 'one';
-    // Un clic à côté, touche enfoncée, ne fait pas perdre une longue sélection.
-    if (id || mode === 'one') {
-      this.store.select(id ? Number(id) : null, mode);
-    }
+    this.picked.emit({ id, mode });
   }
 }

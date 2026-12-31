@@ -2,32 +2,28 @@
   "id": "violoncelle",
   "name": "Violoncelle",
   "family": "Cordes",
+  "aliases": ["violoncelle", "cello", "vcl"],
   "transposition": 0,
   "clef": "F4",
   "levels": {
     "beginner": {
-      "range": [
-        38,
-        62
-      ],
+      "range": [38, 62],
       "maxAccidentals": 2
     },
     "intermediate": {
-      "range": [
-        36,
-        67
-      ],
+      "range": [36, 67],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        36,
-        74
-      ],
+      "range": [36, 74],
       "maxAccidentals": 7
     }
   },
   "centre": 52,
   "breath": false,
-  "sound": { "bank": "violoncelle", "shift": 0, "program": 42 }
+  "sound": {
+    "bank": "violoncelle",
+    "shift": 0,
+    "program": 42
+  }
 }

@@ -2,32 +2,28 @@
   "id": "hautbois",
   "name": "Hautbois",
   "family": "Bois",
+  "aliases": ["hautbois", "oboe", "htb"],
   "transposition": 0,
   "clef": "G2",
   "levels": {
     "beginner": {
-      "range": [
-        62,
-        79
-      ],
+      "range": [62, 79],
       "maxAccidentals": 1
     },
     "intermediate": {
-      "range": [
-        60,
-        84
-      ],
+      "range": [60, 84],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        58,
-        89
-      ],
+      "range": [58, 89],
       "maxAccidentals": 7
     }
   },
   "centre": 72,
   "breath": true,
-  "sound": { "bank": "hautbois", "shift": 0, "program": 68 }
+  "sound": {
+    "bank": "hautbois",
+    "shift": 0,
+    "program": 68
+  }
 }

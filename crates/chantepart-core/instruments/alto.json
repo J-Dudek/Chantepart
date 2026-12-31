@@ -2,32 +2,28 @@
   "id": "alto",
   "name": "Alto",
   "family": "Cordes",
+  "aliases": ["alto a cordes", "viola", "vla"],
   "transposition": 0,
   "clef": "C3",
   "levels": {
     "beginner": {
-      "range": [
-        50,
-        74
-      ],
+      "range": [50, 74],
       "maxAccidentals": 2
     },
     "intermediate": {
-      "range": [
-        48,
-        79
-      ],
+      "range": [48, 79],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        48,
-        86
-      ],
+      "range": [48, 86],
       "maxAccidentals": 7
     }
   },
   "centre": 64,
   "breath": false,
-  "sound": { "bank": "alto", "shift": 0, "program": 41 }
+  "sound": {
+    "bank": "alto",
+    "shift": 0,
+    "program": 41
+  }
 }

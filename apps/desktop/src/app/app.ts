@@ -3,12 +3,13 @@ import { Store } from './core/store';
 import { Editor } from './features/editor';
 import { Home } from './features/home';
 import { Setup } from './features/setup';
+import { SheetScreen } from './features/sheet';
 import { Working } from './features/working';
 
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Editor, Home, Setup, Working],
+  imports: [Editor, Home, Setup, SheetScreen, Working],
   template: `
     @switch (store.phase()) {
       @case ('loading') {
@@ -25,6 +26,9 @@ import { Working } from './features/working';
       }
       @case ('editor') {
         <app-editor />
+      }
+      @case ('sheet') {
+        <app-sheet />
       }
     }
 
@@ -62,7 +66,7 @@ import { Working } from './features/working';
     </div>
 
     @if (store.dragging()) {
-      <div class="drop" aria-hidden="true"><p>Déposez votre morceau</p></div>
+      <div class="drop" aria-hidden="true"><p>Déposez un morceau ou une partition</p></div>
     }
 
     <dialog #dialog class="j6n-modal" aria-labelledby="question" (cancel)="store.answer(false)">

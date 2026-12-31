@@ -1,4 +1,4 @@
-//! Chantepart en ligne de commande : du fichier audio à la partition.
+//! Chantepart en ligne de commande : d'un enregistrement ou d'une photo à la partition.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,10 +13,13 @@ use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, write_atomic};
 use chantepart_core::rhythm::RhythmOptions;
 use chantepart_core::{Error, Result, analysis, audio, init_runtime, midi, musicxml, perform};
+use chantepart_sheets::engine::Engine;
+use chantepart_sheets::sheet;
+use chantepart_sheets::simplify::{self, Wish};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
-#[command(version, about = "Du chant enregistré à la partition")]
+#[command(version, about = "D'un morceau ou d'une photo à la partition")]
 struct Cli {
     /// Dossier des modèles d'analyse.
     #[arg(
@@ -29,6 +32,14 @@ struct Cli {
     /// Bibliothèque ONNX Runtime (.so ou .dll).
     #[arg(long, env = "ORT_DYLIB_PATH", default_value = default_library(), global = true)]
     onnxruntime: PathBuf,
+    /// Dossier du moteur de lecture des partitions.
+    #[arg(
+        long,
+        env = "CHANTEPART_LECTURE",
+        default_value = "lecture",
+        global = true
+    )]
+    lecture: PathBuf,
     #[command(subcommand)]
     command: Command,
 }
@@ -39,6 +50,24 @@ enum Command {
     Instruments,
     /// Télécharge les modèles d'analyse.
     Install,
+    /// Lit une partition (PDF, photos, scans ou MusicXML) et l'écrit en MusicXML.
+    Lire {
+        /// Pages de la partition, dans l'ordre.
+        #[arg(required = true)]
+        pages: Vec<PathBuf>,
+        /// Dossier de sortie.
+        #[arg(short, long, default_value = ".")]
+        output: PathBuf,
+        /// Transpose chaque partie pour cet instrument.
+        #[arg(short, long)]
+        instrument: Option<String>,
+        /// Simplifie la mélodie pour ce niveau.
+        #[arg(short, long)]
+        level: Option<LevelArg>,
+        /// Écrit aussi les pages remises à plat, en JPEG.
+        #[arg(long)]
+        originaux: bool,
+    },
     /// Analyse un morceau, ou reprend un projet, et écrit ses partitions.
     Convert {
         /// Fichier audio ou projet .chantepart.
@@ -94,6 +123,16 @@ enum LevelArg {
     Expert,
 }
 
+impl From<LevelArg> for Level {
+    fn from(level: LevelArg) -> Self {
+        match level {
+            LevelArg::Debutant => Self::Beginner,
+            LevelArg::Intermediaire => Self::Intermediate,
+            LevelArg::Expert => Self::Expert,
+        }
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum ChordsArg {
     Aucun,
@@ -140,6 +179,10 @@ fn run(cli: Cli) -> Result<()> {
             Stage::Instruments => "Écoute des instruments",
             Stage::Rhythm => "Rythme",
             Stage::Lyrics => "Paroles",
+            Stage::Clean => "Nettoyage des pages",
+            Stage::Read => "Lecture des notes",
+            Stage::Reread => "Relecture",
+            Stage::Check => "Vérification",
         };
         eprint!("\r{name:<22}{:>4.0} %", ratio * 100.0);
         if ratio >= 1.0 {
@@ -157,6 +200,51 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Command::Install => models.install(&job),
+        Command::Lire {
+            pages,
+            output,
+            instrument,
+            level,
+            originaux,
+        } => {
+            let engine = Engine::new(&cli.lecture);
+            if !pages.first().is_some_and(|p| sheet::is_musicxml(p)) && !engine.missing().is_empty()
+            {
+                engine.install(&job)?;
+            }
+            std::fs::create_dir_all(&output).map_err(|e| Error::file(&output, e))?;
+            let read = sheet::open(&pages, &engine, &job)?;
+            for notice in &read.notices {
+                println!("{notice}");
+            }
+            for (i, part) in read.parts.iter().enumerate() {
+                let part = if instrument.is_some() || level.is_some() {
+                    let own = part.instrument.clone().unwrap_or_default();
+                    let wish = Wish {
+                        instrument: instrument.clone().unwrap_or(own),
+                        level: level.map(Into::into),
+                        ..Wish::default()
+                    };
+                    &simplify::version(part, &wish)?
+                } else {
+                    part
+                };
+                println!("{}. « {} », {}", i + 1, part.title, part.label);
+                for issue in &part.issues {
+                    let place = issue.measure.map(|m| format!("mesure {m} : "));
+                    let done = if issue.fixed { " (réparé)" } else { "" };
+                    println!("   {}{}{done}", place.unwrap_or_default(), issue.text);
+                }
+                let file = output.join(format!("partie-{}.musicxml", i + 1));
+                write_atomic(&file, sheet::export(part)?.as_bytes())?;
+            }
+            if originaux {
+                for (i, page) in read.pages.iter().enumerate() {
+                    write_atomic(&output.join(format!("page-{}.jpg", i + 1)), page)?;
+                }
+            }
+            Ok(())
+        }
         Command::Convert {
             input,
             output,
@@ -226,9 +314,7 @@ fn run(cli: Cli) -> Result<()> {
             };
             let levels = match level {
                 None => Level::ALL.to_vec(),
-                Some(LevelArg::Debutant) => vec![Level::Beginner],
-                Some(LevelArg::Intermediaire) => vec![Level::Intermediate],
-                Some(LevelArg::Expert) => vec![Level::Expert],
+                Some(level) => vec![level.into()],
             };
             for level in levels {
                 let score = arrange(

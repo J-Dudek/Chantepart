@@ -4,6 +4,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chantepart_core::models::Models;
 use chantepart_core::project::{Project, Sounds};
+use chantepart_sheets::engine::Engine;
+use chantepart_sheets::sheet::{self, Sheet};
+use chantepart_sheets::source;
 use serde::Serialize;
 
 use crate::recorder::Recorder;
@@ -11,6 +14,8 @@ use crate::recovery::Recovery;
 
 pub struct AppState {
     pub models: Models,
+    /// Lecture des partitions imprimées.
+    pub engine: Engine,
     /// Dossier des prises au micro.
     pub takes: PathBuf,
     pub recorder: Mutex<Option<Recorder>>,
@@ -22,13 +27,17 @@ pub struct AppState {
 
 #[derive(Default)]
 pub struct Inner {
-    /// Dernier fichier choisi ou déposé, en attente d'ouverture.
-    pub picked: Option<PathBuf>,
+    /// Fichiers choisis ou déposés, en attente d'ouverture : un seul, ou les pages d'une partition.
+    pub picked: Vec<PathBuf>,
+    /// Morceau ouvert, ou partition ouverte : jamais les deux.
     pub session: Option<Session>,
+    pub score: Option<ScoreSession>,
     /// Fichier à proposer dès l'ouverture de l'application.
     pub at_start: Option<Picked>,
     /// Échec du dernier traitement, pour une interface rechargée entre-temps.
     pub failure: Option<String>,
+    /// Dernier dossier où l'utilisateur a pris ou rangé un fichier.
+    pub folder: Option<PathBuf>,
 }
 
 pub struct Session {
@@ -40,18 +49,30 @@ pub struct Session {
     pub dirty: bool,
 }
 
+/// Partition importée, avec ses corrections.
+pub struct ScoreSession {
+    pub sheet: Sheet,
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     Audio,
     Project,
+    /// Pages d'une partition, à lire.
+    Pages,
+    /// Partition déjà numérique.
+    MusicXml,
     Unsupported,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Picked {
-    pub name: String,
     pub kind: Kind,
+    /// Noms des fichiers, dans l'ordre.
+    pub names: Vec<String>,
 }
 
 pub const AUDIO_EXTENSIONS: [&str; 11] = [
@@ -63,6 +84,7 @@ impl AppState {
     pub fn new(data: &Path) -> Self {
         Self {
             models: Models::new(data.join("modeles")),
+            engine: Engine::new(data.join("lecture")),
             takes: data.join("enregistrements"),
             recorder: Mutex::default(),
             cancel: Arc::default(),
@@ -76,24 +98,41 @@ impl AppState {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Retient un fichier choisi par l'utilisateur.
-    pub fn pick(&self, path: PathBuf) -> Picked {
-        let picked = Picked {
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            kind: kind(&path),
-        };
-        if picked.kind != Kind::Unsupported {
-            self.lock().picked = Some(path);
+    /// Retient les fichiers choisis par l'utilisateur. Les photos d'une même partition
+    /// s'ajoutent les unes aux autres ; pour le reste, seul le premier fichier compte.
+    pub fn pick(&self, mut paths: Vec<PathBuf>) -> Picked {
+        paths.sort_by_cached_key(|p| natural(&file_name(p)));
+        let first = paths.first().map_or(Kind::Unsupported, |p| kind(p));
+        if first == Kind::Unsupported {
+            return Picked {
+                kind: first,
+                names: paths.iter().map(|p| file_name(p)).take(1).collect(),
+            };
         }
-        picked
+        let mut inner = self.lock();
+        inner.folder = paths[0].parent().map(Path::to_path_buf);
+        if first == Kind::Pages {
+            paths.retain(|p| kind(p) == Kind::Pages);
+            if !inner.picked.iter().all(|p| kind(p) == Kind::Pages) {
+                inner.picked.clear();
+            }
+            for path in paths {
+                if !inner.picked.contains(&path) {
+                    inner.picked.push(path);
+                }
+            }
+        } else {
+            paths.truncate(1);
+            inner.picked = paths;
+        }
+        Picked {
+            kind: first,
+            names: inner.picked.iter().map(|p| file_name(p)).collect(),
+        }
     }
 
-    pub fn open_at_start(&self, path: PathBuf) {
-        let picked = self.pick(path);
+    pub fn open_at_start(&self, paths: Vec<PathBuf>) {
+        let picked = self.pick(paths);
         self.lock().at_start = Some(picked);
     }
 
@@ -128,9 +167,38 @@ pub fn kind(path: &Path) -> Kind {
         Kind::Project
     } else if AUDIO_EXTENSIONS.contains(&extension.as_str()) {
         Kind::Audio
+    } else if source::EXTENSIONS.contains(&extension.as_str()) {
+        Kind::Pages
+    } else if sheet::is_musicxml(path) {
+        Kind::MusicXml
     } else {
         Kind::Unsupported
     }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Clé de tri où « page 2 » vient avant « page 10 ».
+fn natural(name: &str) -> Vec<(u64, char)> {
+    let mut out = Vec::new();
+    let mut digits: Option<u64> = None;
+    for c in name.to_lowercase().chars().chain(['\0']) {
+        if let Some(digit) = c.to_digit(10) {
+            let value = digits.unwrap_or(0).saturating_mul(10);
+            digits = Some(value.saturating_add(digit.into()));
+        } else {
+            if let Some(number) = digits.take() {
+                out.push((number, '0'));
+            }
+            out.push((0, c));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -142,6 +210,8 @@ mod tests {
         assert_eq!(kind(Path::new("a/Chanson.MP3")), Kind::Audio);
         assert_eq!(kind(Path::new("b.chantepart")), Kind::Project);
         assert_eq!(kind(Path::new("c.exe")), Kind::Unsupported);
+        assert_eq!(kind(Path::new("Trompette 2.PDF")), Kind::Pages);
+        assert_eq!(kind(Path::new("marche.mxl")), Kind::MusicXml);
         assert_eq!(kind(Path::new("sans-extension")), Kind::Unsupported);
     }
 
@@ -157,8 +227,22 @@ mod tests {
     #[test]
     fn ne_retient_pas_un_fichier_refuse() {
         let state = AppState::new(Path::new("x"));
-        state.pick("a.mp3".into());
-        assert_eq!(state.pick("b.exe".into()).kind, Kind::Unsupported);
-        assert_eq!(state.lock().picked, Some("a.mp3".into()));
+        state.pick(vec!["a.mp3".into()]);
+        assert_eq!(state.pick(vec!["b.exe".into()]).kind, Kind::Unsupported);
+        assert_eq!(state.lock().picked, [PathBuf::from("a.mp3")]);
+        assert_eq!(state.pick(Vec::new()).kind, Kind::Unsupported);
+    }
+
+    #[test]
+    fn reunit_les_pages_dans_l_ordre() {
+        let state = AppState::new(Path::new("x"));
+        state.pick(vec!["a.mp3".into()]);
+        let pages = |list: &[&str]| state.pick(list.iter().map(PathBuf::from).collect());
+        let picked = pages(&["IMG_10.jpg", "IMG_9.jpg", "notes.txt"]);
+        assert_eq!(picked.names, ["IMG_9.jpg", "IMG_10.jpg"]);
+        // Une photo de plus vient à la suite ; la même n'est pas comptée deux fois.
+        let picked = pages(&["IMG_2.jpg", "IMG_9.jpg"]);
+        assert_eq!(picked.names, ["IMG_9.jpg", "IMG_10.jpg", "IMG_2.jpg"]);
+        assert_eq!(pages(&["a.chantepart"]).names, ["a.chantepart"]);
     }
 }

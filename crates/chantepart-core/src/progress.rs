@@ -14,6 +14,14 @@ pub enum Stage {
     Instruments,
     Rhythm,
     Lyrics,
+    /// Nettoyage des pages d'une partition.
+    Clean,
+    /// Lecture de la musique sur les pages.
+    Read,
+    /// Seconde lecture des pages mal comprises.
+    Reread,
+    /// Contrôle de la musique lue.
+    Check,
 }
 
 /// Suivi d'un traitement long : progression et annulation.

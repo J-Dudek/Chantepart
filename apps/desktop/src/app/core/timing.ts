@@ -14,28 +14,23 @@ export function seconds(score: Pick<Score, 'beats' | 'compound'>, tick: number):
   return a + (b - a) * (position - index);
 }
 
-export interface TimedNote {
-  id: number;
+export interface TimedNote<Id = number> {
+  id: Id;
   from: number;
   to: number;
-  /** Hauteur réelle (MIDI). */
-  pitch: number;
-  legato: boolean;
 }
 
-/** Notes à jouer, en sons réels. */
-export function timeline(score: Score, transposition: number): TimedNote[] {
+/** Instants des notes de la partition. */
+export function timeline(score: Score): TimedNote[] {
   return score.notes.map((note: Note) => ({
     id: note.id,
     from: seconds(score, note.start),
     to: seconds(score, note.start + note.duration),
-    pitch: note.pitch - transposition,
-    legato: note.slur,
   }));
 }
 
 /** Dernière note commencée à l'instant `time`, si elle sonne encore. */
-export function sounding(notes: readonly TimedNote[], time: number): number | null {
+export function sounding<Id>(notes: readonly TimedNote<Id>[], time: number): Id | null {
   let low = 0;
   let high = notes.length;
   while (low < high) {

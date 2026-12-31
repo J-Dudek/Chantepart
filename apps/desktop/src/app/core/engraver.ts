@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import type { VerovioOptions } from 'verovio';
 import type { VerovioToolkit } from 'verovio/esm';
 import { Paper } from './model';
+import { Fitted, Heading, Layout, decorate, fit } from './sheet/layout';
 
 /** Page gravée, en dixièmes de millimètre. */
 const PAGES: Record<Paper, { width: number; height: number; top: number; side: number }> = {
@@ -58,8 +59,31 @@ export class Engraver {
     });
   }
 
+  /** Pages d'une partie importée, à la taille qui remplit le mieux le papier. */
+  async pages(xml: string, heading: Heading, layout: Layout): Promise<{ pages: string[]; fitted: Fitted }> {
+    const toolkit = await this.ready();
+    const resize = (unit: number) => {
+      toolkit.setOptions({ unit });
+      toolkit.redoLayout();
+      return toolkit.getPageCount();
+    };
+    const fitted = fit(xml, layout, (source, options) => {
+      toolkit.resetOptions();
+      toolkit.setOptions(options);
+      if (!toolkit.loadData(source)) {
+        throw new Error('La partition n’a pas pu être gravée.');
+      }
+      return resize;
+    });
+    const count = resize(fitted.options.unit ?? 9);
+    const pages = Array.from({ length: count }, (_, i) => toolkit.renderToSVG(i + 1));
+    toolkit.resetOptions();
+    return { pages: decorate(pages, heading, layout.paper, textWidth), fitted };
+  }
+
   private async render(xml: string, options: VerovioOptions): Promise<string[]> {
     const toolkit = await this.ready();
+    toolkit.resetOptions();
     toolkit.setOptions({
       breaks: 'auto',
       svgViewBox: true,
@@ -83,4 +107,16 @@ export class Engraver {
     ]);
     return new Toolkit(await createModule());
   }
+}
+
+let pen: CanvasRenderingContext2D | null | undefined;
+
+/** Largeur d'un texte dans la police des en-têtes. */
+function textWidth(text: string, size: number, style: 'bold' | 'italic'): number {
+  pen ??= document.createElement('canvas').getContext('2d');
+  if (!pen) {
+    return text.length * size * 0.5;
+  }
+  pen.font = `${style} 100px 'Liberation Serif', 'Times New Roman', serif`;
+  return (pen.measureText(text).width * size) / 100;
 }

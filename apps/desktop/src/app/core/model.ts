@@ -117,6 +117,10 @@ export interface Bootstrap {
   /** Modèle facultatif des paroles. */
   lyrics: ModelInfo;
   hasLyrics: boolean;
+  /** Ce qui manque au moteur de lecture des partitions. */
+  engine: ModelInfo[];
+  /** Ce moteur existe pour cet ordinateur. */
+  readsScores: boolean;
   /** L'interface vient d'être rechargée : un traitement ou un morceau l'attend. */
   pending: boolean;
   /** Titre d'un travail interrompu par l'arrêt de l'application. */
@@ -144,9 +148,91 @@ export interface Session {
 }
 
 export interface Picked {
-  name: string;
-  kind: 'audio' | 'project' | 'unsupported';
+  kind: 'audio' | 'project' | 'pages' | 'musicXml' | 'unsupported';
+  /** Noms des fichiers : un seul, ou les pages d'une partition. */
+  names: string[];
 }
+
+/** Ce que l'on cherche à ouvrir. */
+export type Wanted = 'song' | 'score' | 'project';
+
+/** Ce qui vient de s'ouvrir. */
+export type Opened = { kind: 'song'; view: Session } | { kind: 'score'; view: Sheet };
+
+/** Remarque sur une partie lue. */
+export interface Issue {
+  /** Numéro de la mesure ; absent si la remarque porte sur toute la partie. */
+  measure: number | null;
+  text: string;
+  /** Déjà réparée à la lecture. */
+  fixed: boolean;
+}
+
+/** Place d'une mesure sur une page de l'original, en fractions de la page. */
+export interface Frame {
+  measure: number;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Partie d'une partition importée. */
+export interface Part {
+  title: string;
+  composer: string;
+  arranger: string;
+  label: string;
+  /** Instrument pour lequel elle est écrite, s'il est connu. */
+  instrument: string | null;
+  desk: number | null;
+  percussion: boolean;
+  xml: string;
+  issues: Issue[];
+  /** Pages de l'original, par leur rang. */
+  pages: number[];
+  frames: Frame[];
+}
+
+/** Partition importée, telle que le moteur la donne. */
+export interface Sheet {
+  parts: Part[];
+  /** Nombre de pages de l'original. */
+  pages: number;
+  notices: string[];
+  saved: boolean;
+  dirty: boolean;
+  settings: unknown;
+  performRate: number;
+}
+
+/** Version voulue d'une partie, pour un autre instrument ou un autre niveau. */
+export interface Wish {
+  instrument: string;
+  /** Aucun : toutes les notes. */
+  level: Level | null;
+  octave: number;
+  keepKey: boolean;
+}
+
+/** Façon de jouer une partie importée. */
+export interface Playing {
+  xml: string;
+  instrument: string | null;
+  tempo: number | null;
+  speed: number;
+}
+
+/** Instants d'une partie jouée, reprises déroulées, en secondes. */
+export interface Performance {
+  notes: { id: string; from: number; to: number }[];
+  bars: { measure: number; from: number }[];
+  duration: number;
+  tempo: number;
+}
+
+export type ScoreFormat = 'pdf' | 'musicXml' | 'midi' | 'wav';
 
 /** Prise au micro en cours. */
 export interface MicLevel {
@@ -154,7 +240,18 @@ export interface MicLevel {
   peak: number;
 }
 
-export type Stage = 'download' | 'decode' | 'separate' | 'transcribe' | 'instruments' | 'rhythm' | 'lyrics';
+export type Stage =
+  | 'download'
+  | 'decode'
+  | 'separate'
+  | 'transcribe'
+  | 'instruments'
+  | 'rhythm'
+  | 'lyrics'
+  | 'clean'
+  | 'read'
+  | 'reread'
+  | 'check';
 
 export interface Progress {
   stage: Stage;

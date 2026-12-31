@@ -39,6 +39,19 @@ pub struct Analysis {
     /// Paroles reconnues.
     #[serde(default)]
     pub words: Vec<Word>,
+    /// Temps et mesures déjà connus : la mélodie vient d'une partition, pas d'un enregistrement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<Written>,
+}
+
+/// Rythme lu sur une partition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Written {
+    /// Instant de chaque temps, en secondes ; le premier ouvre une mesure.
+    pub beats: Vec<f32>,
+    pub meter: u8,
+    pub compound: bool,
 }
 
 impl Analysis {
@@ -75,7 +88,13 @@ impl Analysis {
                 .words
                 .iter()
                 .all(|w| (0.0..=max as f32).contains(&w.start) && w.text.len() < 200)
-            && self.loop_period.is_none_or(|p| (1.0..=60.0).contains(&p));
+            && self.loop_period.is_none_or(|p| (1.0..=60.0).contains(&p))
+            && self.written.as_ref().is_none_or(|w| {
+                (1..=12).contains(&w.meter)
+                    && (2..100_000).contains(&w.beats.len())
+                    && w.beats.iter().all(|b| b.is_finite())
+                    && w.beats.is_sorted_by(|a, b| a < b)
+            });
         if sane {
             Ok(())
         } else {
@@ -187,6 +206,7 @@ pub fn analyse(path: &Path, models: &Models, solo: bool, job: &Job) -> Result<Ou
             chromas,
             loop_period,
             words: Vec::new(),
+            written: None,
         },
         mix,
         voice,

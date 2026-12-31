@@ -12,8 +12,9 @@ use serde::Deserialize;
 
 use crate::arrange::Arrangement;
 use crate::audio::{self, SAMPLE_RATE};
+use crate::instrument::{self, Instrument};
 use crate::notation::Note;
-use crate::{Error, Result, instrument, patch};
+use crate::{Error, Result, patch};
 
 pub const RATE: u32 = SAMPLE_RATE;
 const RATE_F: f64 = RATE as f64;
@@ -94,20 +95,28 @@ fn bank(name: &str) -> Result<Arc<Bank>> {
 }
 
 /// Une note telle qu'elle sera jouée.
-#[derive(Debug, Clone, Copy)]
-struct Played {
-    from: f64,
-    to: f64,
-    /// Hauteur réelle.
-    pitch: f64,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Played {
+    /// Début et fin, en secondes.
+    pub from: f64,
+    pub to: f64,
+    /// Hauteur réelle (MIDI).
+    pub pitch: f64,
     /// Nuance, de 0 à 1.
-    force: f32,
-    layer: Layer,
+    pub force: f32,
+    /// Son plein plutôt que doux. Il ne change pas au milieu d'une phrase.
+    pub loud: bool,
     /// Liée à la précédente, à la suivante.
-    tied_in: bool,
-    tied_out: bool,
+    pub tied_in: bool,
+    pub tied_out: bool,
     /// Dernière note d'une phrase.
-    closing: bool,
+    pub closing: bool,
+}
+
+impl Played {
+    fn layer(&self) -> Layer {
+        if self.loud { Layer::Loud } else { Layer::Soft }
+    }
 }
 
 /// Rend la partition en stéréo entrelacée, à [`RATE`]. À la vitesse 1, l'instant 0 est
@@ -115,16 +124,21 @@ struct Played {
 pub fn perform(score: &Arrangement, speed: f32) -> Result<Vec<f32>> {
     let speed = f64::from(speed.clamp(0.25, 2.0));
     let profile = instrument::find(&score.instrument)?;
+    play(profile, &interpret(score, profile.transposition, speed))
+}
+
+/// Joue des notes avec le son d'un instrument, dans la même salle.
+pub fn play(profile: &Instrument, notes: &[Played]) -> Result<Vec<f32>> {
     let bank = bank(&profile.sound.bank)?;
-    let played = interpret(score, profile.transposition, speed);
-    let Some(last) = played.last() else {
+    let end = notes.iter().map(|n| n.to).fold(0.0, f64::max);
+    if notes.is_empty() {
         return Ok(Vec::new());
-    };
-    if last.to > f64::from(audio::MAX_MINUTES) * 240.0 {
+    }
+    if !end.is_finite() || end > f64::from(audio::MAX_MINUTES) * 240.0 {
         return Err(Error::Invalid("partition trop longue".into()));
     }
-    let mut dry = vec![0.0f32; ((last.to + 2.5) * RATE_F) as usize];
-    for note in &played {
+    let mut dry = vec![0.0f32; ((end + 2.5) * RATE_F) as usize];
+    for note in notes {
         sound(&mut dry, &bank, note, f64::from(profile.sound.shift));
     }
     Ok(room(&dry))
@@ -182,11 +196,7 @@ fn interpret(score: &Arrangement, transposition: i32, speed: f64) -> Vec<Played>
                 to: (to - air).max(from + 0.04),
                 pitch: f64::from(note.pitch - transposition) + wobble(13) * 0.03,
                 force: (level + arch + accent + height).clamp(0.15, 1.0),
-                layer: if level >= 0.48 {
-                    Layer::Loud
-                } else {
-                    Layer::Soft
-                },
+                loud: level >= 0.48,
                 tied_in,
                 tied_out: next.is_some_and(|n| joined(note, n)),
                 closing: next.is_none(),
@@ -209,7 +219,7 @@ fn sound(out: &mut [f32], bank: &Bank, note: &Played, shift: f64) {
             .filter(|z| z.layer == layer)
             .min_by(|a, b| near(a).total_cmp(&near(b)))
     };
-    let Some(zone) = closest(note.layer).or_else(|| closest(Layer::Loud)) else {
+    let Some(zone) = closest(note.layer()).or_else(|| closest(Layer::Loud)) else {
         return;
     };
     let rate = 2f64.powf((note.pitch - zone.pitch) / 12.0);

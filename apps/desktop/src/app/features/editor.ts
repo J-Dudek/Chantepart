@@ -26,7 +26,7 @@ import { Player, Source } from '../core/player';
 import { Store } from '../core/store';
 import { clock, seconds } from '../core/timing';
 import { Ensemble } from './ensemble';
-import { ScoreView } from './score-view';
+import { Pick, ScoreView } from './score-view';
 
 @Component({
   selector: 'app-editor',
@@ -52,14 +52,18 @@ export class Editor {
   protected readonly looping = signal(false);
   private readonly menu = viewChild.required<ElementRef<HTMLElement>>('menu');
 
-  protected readonly families = computed(() => {
-    const groups = new Map<string, { id: string; name: string }[]>();
-    for (const instrument of this.store.instruments()) {
-      const group = groups.get(instrument.family) ?? [];
-      group.push(instrument);
-      groups.set(instrument.family, group);
-    }
-    return [...groups].map(([name, instruments]) => ({ name, instruments }));
+  /** Notes désignées comme sur le dessin ; un passage répété n'est écrit qu'une fois. */
+  protected readonly marks = computed(() => {
+    const { passes } = this.store.engraving();
+    const drawn = (id: number) => `n${passes[id] ?? id}`;
+    const cursor = this.store.cursor();
+    const sounding = this.player.note();
+    return {
+      selected: this.store.selection().map(drawn),
+      twins: this.store.targets().map(drawn),
+      cursor: cursor === null ? null : drawn(cursor),
+      playing: typeof sounding === 'number' ? drawn(sounding) : null,
+    };
   });
 
   protected readonly hasAudio = computed(() => this.store.session()?.hasAudio ?? false);
@@ -147,6 +151,14 @@ export class Editor {
     const octave = this.store.settings().octave + step;
     if (Math.abs(octave) <= 2) {
       void this.store.change({ octave });
+    }
+  }
+
+  protected pick({ id, mode }: Pick): void {
+    const note = id && /^n(\d+)-/.exec(id)?.[1];
+    // Un clic à côté, touche enfoncée, ne fait pas perdre une longue sélection.
+    if (note || mode === 'one') {
+      this.store.select(note ? Number(note) : null, mode);
     }
   }
 
@@ -252,7 +264,7 @@ export class Editor {
     // Une demi-seconde d'élan avant la première note.
     const from = start ? seconds(score, start.start) - 0.5 : 0;
     try {
-      await this.player.play(score, instrument, this.source(), {
+      await this.player.play(score, this.source(), {
         from,
         speed: this.speed(),
         rate: session.listenRate,

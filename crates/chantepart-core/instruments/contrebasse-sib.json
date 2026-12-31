@@ -1,0 +1,29 @@
+{
+  "id": "contrebasse-sib",
+  "name": "Contrebasse si♭ (clé de sol)",
+  "family": "Cuivres",
+  "aliases": ["contrebasse sib", "basse", "contrebasse", "soubassophone"],
+  "transposition": 26,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 72],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [57, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [54, 84],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 67,
+  "breath": true,
+  "sound": {
+    "bank": "tuba",
+    "shift": 0,
+    "program": 58
+  }
+}

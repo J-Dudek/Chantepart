@@ -7,14 +7,25 @@ import { Store } from '../core/store';
   template: `
     <main>
       <img src="logo.svg" alt="" width="72" height="72" />
-      <h1>Une dernière étape avant de commencer</h1>
-      <p>
-        Pour reconnaître le chant, Chantepart a besoin de deux modèles d’analyse ({{ total() }}&nbsp;Mo). Ils
-        sont téléchargés une seule fois ; ensuite, tout fonctionne sans connexion et vos morceaux ne quittent
-        pas votre ordinateur.
-      </p>
+      @if (song()) {
+        <h1>Une étape avant le premier morceau</h1>
+        <p>
+          Pour reconnaître le chant, Chantepart a besoin de deux modèles d’analyse ({{ total() }}&nbsp;Mo).
+          Ils sont téléchargés une seule fois ; ensuite, tout fonctionne sans connexion et vos morceaux ne
+          quittent pas votre ordinateur.
+        </p>
+      } @else {
+        <h1>Une étape avant la première partition</h1>
+        <p>
+          Les partitions sont lues par Audiveris, un logiciel libre indépendant de Chantepart ({{
+            total()
+          }}&nbsp;Mo). Il est téléchargé une seule fois chez ses auteurs, sans rien installer sur votre
+          système ; ensuite, tout fonctionne sans connexion et vos partitions ne quittent pas votre
+          ordinateur.
+        </p>
+      }
       <ul>
-        @for (model of store.missing(); track model.name) {
+        @for (model of list(); track model.name) {
           <li>
             <strong>{{ model.name }}</strong>
             <span>{{ model.role }}</span>
@@ -23,16 +34,14 @@ import { Store } from '../core/store';
         }
       </ul>
       <div class="j6n-row">
-        <button type="button" class="j6n-btn" (click)="store.install()">Télécharger les modèles</button>
-        <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.browse()">
-          Ouvrir un projet existant
-        </button>
+        <button type="button" class="j6n-btn" (click)="store.install()">Télécharger</button>
+        <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.unpick()">Pas maintenant</button>
       </div>
       <details>
         <summary>Le téléchargement est bloqué sur ce poste ?</summary>
         <p>Récupérez ces fichiers depuis un autre ordinateur, puis importez-les un par un :</p>
         <ul>
-          @for (model of store.missing(); track model.name) {
+          @for (model of list(); track model.name) {
             <li>
               <code>{{ model.url }}</code>
             </li>
@@ -81,7 +90,9 @@ import { Store } from '../core/store';
 })
 export class Setup {
   protected readonly store = inject(Store);
+  protected readonly song = computed(() => this.store.need() === 'song');
+  protected readonly list = computed(() => (this.song() ? this.store.missing() : this.store.engine()));
   protected readonly total = computed(() =>
-    Math.round(this.store.missing().reduce((sum, m) => sum + m.size, 0) / 1e6),
+    Math.round(this.list().reduce((sum, file) => sum + file.size, 0) / 1e6),
   );
 }

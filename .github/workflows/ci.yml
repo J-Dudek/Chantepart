@@ -44,6 +44,10 @@ jobs:
         run: |
           cargo run --release --locked -p chantepart-cli -- install
           cargo test --release --locked -p chantepart-core --test chaine -- --ignored
+      - name: Lecture d'une partition avec le vrai moteur
+        env:
+          CHANTEPART_LECTURE: ${{ runner.temp }}/lecture
+        run: cargo test --release --locked -p chantepart-sheets --test lecture -- --ignored
       - name: Plus ancienne version de Rust acceptée
         run: |
           version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
@@ -117,10 +121,11 @@ jobs:
           CHANTEPART_MODELS: ${{ runner.temp }}/modeles
           ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/onnxruntime.dll
           CHANTEPART_ECHANTILLON: ${{ runner.temp }}/chanson.wav
+          CHANTEPART_LECTURE: ${{ runner.temp }}/lecture
         run: |
           cargo run --release --locked -p chantepart-cli -- install
           cargo test --release --locked --workspace -- --include-ignored
-      - name: Essai de la version portable, du son à la partition
+      - name: Essai de la version portable, du son et du papier à la partition
         if: matrix.nom == 'windows'
         run: |
           7z x -bso0 portable/*.zip -oessai
@@ -132,12 +137,15 @@ jobs:
           # La même, pilotable, va jusqu'à la partition.
           cd apps/desktop && npx tauri build --no-bundle --features pilotage
           cp ../../target/release/chantepart.exe ../../essai/Chantepart/Chantepart.exe
-          node e2e/windows.mjs ../../essai/Chantepart/Chantepart.exe "$RUNNER_TEMP/chanson.wav" ../../capture.png
+          node e2e/windows.mjs ../../essai/Chantepart/Chantepart.exe "$RUNNER_TEMP/chanson.wav" ../../capture-morceau.png
+          # Le morceau n'a pas été enregistré : l'application proposerait de le reprendre.
+          sleep 5 && rm -rf ../../essai/Chantepart/donnees-chantepart/reprise
+          node e2e/windows.mjs ../../essai/Chantepart/Chantepart.exe ../../crates/chantepart-sheets/tests/partition.png ../../capture-partition.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.nom == 'windows'
         with:
           name: capture-windows
-          path: capture.png
+          path: capture-*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -172,7 +180,13 @@ jobs:
         with:
           name: chantepart-linux
           path: portable
-      - run: ./scripts/essai-linux.sh portable/*.tar.gz
+      - run: ./scripts/essai-linux.sh portable/*.tar.gz crates/chantepart-sheets/tests/partition.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: essai-${{ strategy.job-index }}
+          path: essai.png
+          if-no-files-found: ignore
 
   publication:
     name: Publication

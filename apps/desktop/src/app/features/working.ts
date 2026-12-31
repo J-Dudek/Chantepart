@@ -10,6 +10,13 @@ const ANALYSIS: readonly { id: Stage; name: string }[] = [
   { id: 'rhythm', name: 'Recherche du rythme' },
 ];
 
+const READING: readonly { id: Stage; name: string }[] = [
+  { id: 'clean', name: 'Nettoyage des pages' },
+  { id: 'read', name: 'Lecture des notes' },
+  { id: 'reread', name: 'Relecture des mesures douteuses' },
+  { id: 'check', name: 'Vérification' },
+];
+
 @Component({
   selector: 'app-working',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -76,11 +83,13 @@ export class Working {
   protected readonly store = inject(Store);
   protected readonly title = computed(() => {
     const stage = this.store.progress()?.stage;
-    return stage === 'download'
-      ? 'Téléchargement des modèles'
-      : stage === 'lyrics'
-        ? 'Recherche des paroles'
-        : 'Analyse en cours';
+    if (stage === 'download') {
+      return 'Téléchargement';
+    }
+    if (stage === 'lyrics') {
+      return 'Recherche des paroles';
+    }
+    return READING.some((s) => s.id === stage) ? 'Lecture de la partition' : 'Analyse en cours';
   });
   protected readonly percent = computed(() => Math.floor((this.store.progress()?.ratio ?? 0) * 100));
   protected readonly label = computed(() => {
@@ -88,9 +97,10 @@ export class Working {
     if (stage === 'lyrics') {
       return 'Écoute de la voix';
     }
-    const index = ANALYSIS.findIndex((s) => s.id === stage);
+    const steps = READING.some((s) => s.id === stage) ? READING : ANALYSIS;
+    const index = steps.findIndex((s) => s.id === stage);
     return index < 0
-      ? 'Téléchargement'
-      : `Étape ${index + 1} sur ${ANALYSIS.length} : ${ANALYSIS[index]!.name}`;
+      ? 'Récupération des fichiers'
+      : `Étape ${index + 1} sur ${steps.length} : ${steps[index]!.name}`;
   });
 }

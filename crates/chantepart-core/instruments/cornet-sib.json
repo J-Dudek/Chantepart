@@ -1,0 +1,29 @@
+{
+  "id": "cornet-sib",
+  "name": "Cornet si♭",
+  "family": "Cuivres",
+  "aliases": ["cornet", "cornet a pistons"],
+  "transposition": 2,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 72],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [57, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [54, 84],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 68,
+  "breath": true,
+  "sound": {
+    "bank": "trompette",
+    "shift": 0,
+    "program": 56
+  }
+}

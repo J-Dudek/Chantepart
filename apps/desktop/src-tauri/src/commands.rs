@@ -1,7 +1,7 @@
-//! Commandes offertes à l'interface. Aucune ne reçoit de chemin de fichier : les
+//! Commandes communes et commandes des morceaux. Aucune ne reçoit de chemin de fichier : les
 //! fichiers sont toujours désignés par l'utilisateur dans une fenêtre du système.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -17,23 +17,29 @@ use chantepart_core::pdf::{self, Paper};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, Sounds, write_atomic};
 use chantepart_core::{Error, analysis, audio as sound, init_runtime, midi, musicxml, perform};
+use chantepart_sheets::engine::Engine;
+use chantepart_sheets::sheet::{self, Sheet};
+use chantepart_sheets::source;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::paths;
 use crate::recorder::Recorder;
-use crate::recovery::Draft;
-use crate::state::{AUDIO_EXTENSIONS, AppState, Kind, PROJECT_EXTENSION, Picked, Session};
+use crate::recovery::{Draft, Work};
+use crate::scores::ScoreView;
+use crate::state::{
+    AUDIO_EXTENSIONS, AppState, Kind, PROJECT_EXTENSION, Picked, ScoreSession, Session,
+};
 use crate::system;
 
-type Answer<T> = Result<T, String>;
+pub type Answer<T> = Result<T, String>;
 
 /// Fréquence des sons envoyés à l'interface.
 const LISTEN_RATE: u32 = 32_000;
 
-fn text(e: Error) -> String {
+pub fn text(e: Error) -> String {
     e.to_string()
 }
 
@@ -47,6 +53,10 @@ pub struct Bootstrap {
     /// Modèle facultatif des paroles.
     lyrics: ModelInfo,
     has_lyrics: bool,
+    /// Ce qui manque au moteur de lecture des partitions.
+    engine: Vec<ModelInfo>,
+    /// Ce moteur existe pour cet ordinateur.
+    reads_scores: bool,
     /// L'interface vient d'être rechargée : un traitement ou un morceau l'attend.
     pending: bool,
     /// Titre d'un travail interrompu par l'arrêt de l'application.
@@ -97,6 +107,25 @@ impl SessionView {
     }
 }
 
+/// Ce qui vient de s'ouvrir.
+#[derive(Serialize)]
+#[serde(tag = "kind", content = "view", rename_all = "camelCase")]
+pub enum Opened {
+    Song(SessionView),
+    Score(ScoreView),
+}
+
+/// Affiche un travail, à la place du précédent.
+fn show(state: &AppState, work: Work) -> Opened {
+    let mut inner = state.lock();
+    (inner.session, inner.score) = (None, None);
+    inner.picked.clear();
+    match work {
+        Work::Song(session) => Opened::Song(SessionView::new(inner.session.insert(*session))),
+        Work::Score(score) => Opened::Score(ScoreView::new(inner.score.insert(score))),
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct Progress {
     stage: Stage,
@@ -118,7 +147,7 @@ fn reporter(app: &AppHandle) -> impl Fn(Stage, f32) + Sync + use<> {
 }
 
 /// Exécute un traitement long hors du fil de l'interface.
-async fn heavy<T: Send + 'static>(
+pub async fn heavy<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&AppHandle, &AppState, &Job) -> Result<T, Error> + Send + 'static,
 ) -> Answer<T> {
@@ -144,15 +173,16 @@ async fn heavy<T: Send + 'static>(
 
 #[tauri::command]
 pub fn bootstrap(state: State<AppState>) -> Bootstrap {
-    let pending = state.is_busy() || state.lock().session.is_some();
-    let draft = if pending {
-        None
-    } else {
-        state.recovery.draft()
+    let open = |state: &AppState| {
+        let inner = state.lock();
+        inner.session.is_some() || inner.score.is_some()
     };
+    let pending = state.is_busy() || open(&state);
     Bootstrap {
         pending,
-        interrupted: draft.map(|d| d.title),
+        interrupted: (!pending).then(|| state.recovery.title()).flatten(),
+        engine: state.engine.missing(),
+        reads_scores: Engine::supported(),
         version: env!("CARGO_PKG_VERSION"),
         instruments: instrument::all(),
         missing: state.models.missing(),
@@ -171,16 +201,24 @@ pub async fn install_models(app: AppHandle) -> Answer<Vec<ModelInfo>> {
     .await
 }
 
-/// Installe un modèle téléchargé à la main. Rend les modèles encore absents.
+/// Ce qu'il reste à télécharger.
+#[derive(Serialize)]
+pub struct Missing {
+    models: Vec<ModelInfo>,
+    engine: Vec<ModelInfo>,
+}
+
+/// Installe un fichier téléchargé à la main. Rend ceux qui manquent encore.
 #[tauri::command]
-pub async fn import_model(app: AppHandle) -> Answer<Option<Vec<ModelInfo>>> {
+pub async fn import_model(app: AppHandle) -> Answer<Option<Missing>> {
     let picker = app.clone();
     let choice = blocking(move || {
-        picker
-            .dialog()
-            .file()
-            .set_title("Choisir un modèle téléchargé")
-            .add_filter("Modèles", &["onnx", "zip"])
+        dialog(&picker)
+            .set_title("Choisir un fichier téléchargé")
+            .add_filter(
+                "Fichiers de Chantepart",
+                &["onnx", "zip", "deb", "msi", "traineddata"],
+            )
             .blocking_pick_file()
     })
     .await?;
@@ -188,39 +226,112 @@ pub async fn import_model(app: AppHandle) -> Answer<Option<Vec<ModelInfo>>> {
         return Ok(None);
     };
     heavy(app, move |_, state, _| {
-        state.models.import(&path)?;
-        Ok(Some(state.models.missing()))
+        if !state.engine.import(&path)? {
+            state.models.import(&path)?;
+        }
+        Ok(Some(Missing {
+            models: state.models.missing(),
+            engine: state.engine.missing(),
+        }))
     })
     .await
 }
 
-#[tauri::command]
-pub async fn pick_file(app: AppHandle) -> Answer<Option<Picked>> {
-    let picker = app.clone();
-    let choice = blocking(move || {
-        let mut all = AUDIO_EXTENSIONS.to_vec();
-        all.push(PROJECT_EXTENSION);
-        picker
-            .dialog()
-            .file()
-            .set_title("Ouvrir un morceau ou un projet")
-            .add_filter("Morceaux et projets", &all)
-            .blocking_pick_file()
-    })
-    .await?;
-    Ok(local(choice).map(|path| app.state::<AppState>().pick(path)))
+/// Ce que l'utilisateur cherche.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Wanted {
+    Song,
+    Score,
+    Project,
 }
 
-/// Ouvre le fichier choisi : analyse un morceau ou recharge un projet.
 #[tauri::command]
-pub async fn open_picked(app: AppHandle, solo: bool) -> Answer<SessionView> {
+pub async fn pick_file(app: AppHandle, wanted: Wanted) -> Answer<Option<Picked>> {
+    let picker = app.clone();
+    let choice = blocking(move || {
+        let dialog = dialog(&picker);
+        match wanted {
+            Wanted::Song => dialog
+                .set_title("Ouvrir un morceau")
+                .add_filter("Morceaux", &AUDIO_EXTENSIONS)
+                .blocking_pick_file()
+                .map(|f| vec![f]),
+            // Les photos d'une même partition se choisissent ensemble.
+            Wanted::Score => dialog
+                .set_title("Ouvrir une partition")
+                .add_filter(
+                    "Partitions",
+                    &[&source::EXTENSIONS[..], &sheet::MUSICXML[..]].concat(),
+                )
+                .blocking_pick_files(),
+            Wanted::Project => dialog
+                .set_title("Ouvrir un projet")
+                .add_filter("Projets Chantepart", &[PROJECT_EXTENSION])
+                .blocking_pick_file()
+                .map(|f| vec![f]),
+        }
+    })
+    .await?;
+    let paths: Vec<PathBuf> = choice
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|f| f.into_path().ok())
+        .collect();
+    Ok((!paths.is_empty()).then(|| app.state::<AppState>().pick(paths)))
+}
+
+/// Renonce aux fichiers choisis.
+#[tauri::command]
+pub fn unpick(state: State<AppState>) {
+    state.lock().picked.clear();
+}
+
+/// Ouvre les fichiers choisis : analyse un morceau, lit une partition ou recharge un projet.
+/// `order` range les pages, par leur rang dans la liste des fichiers choisis.
+#[tauri::command]
+pub async fn open_picked(app: AppHandle, solo: bool, order: Vec<usize>) -> Answer<Opened> {
     heavy(app, move |app, state, job| {
-        let path = state
-            .lock()
-            .picked
-            .clone()
+        let picked = state.lock().picked.clone();
+        let path = picked
+            .first()
+            .cloned()
             .ok_or_else(|| Error::Invalid("aucun fichier choisi".into()))?;
-        let session = if crate::state::kind(&path) == Kind::Project {
+        let kind = crate::state::kind(&path);
+        if matches!(kind, Kind::Pages | Kind::MusicXml) {
+            if kind == Kind::Pages
+                && let Some(file) = state.engine.missing().first()
+            {
+                return Err(Error::ModelMissing(file.name.into()));
+            }
+            let files: Vec<PathBuf> = match kind {
+                Kind::Pages => order
+                    .iter()
+                    .filter_map(|i| picked.get(*i))
+                    .cloned()
+                    .collect(),
+                _ => vec![path],
+            };
+            let score = ScoreSession {
+                sheet: sheet::open(&files, &state.engine, job)?,
+                path: None,
+                dirty: true,
+            };
+            let _ = state.recovery.keep_score(&score);
+            return Ok(show(state, Work::Score(score)));
+        }
+        if kind == Kind::Project
+            && let Some(sheet) = Sheet::load(&path)?
+        {
+            state.recovery.forget();
+            let score = ScoreSession {
+                sheet,
+                path: Some(path),
+                dirty: false,
+            };
+            return Ok(show(state, Work::Score(score)));
+        }
+        let session = if kind == Kind::Project {
             let (project, audio) = Project::load(&path)?;
             Session {
                 project,
@@ -250,17 +361,15 @@ pub async fn open_picked(app: AppHandle, solo: bool) -> Answer<SessionView> {
         } else {
             state.recovery.forget();
         }
-        let view = SessionView::new(&session);
-        state.lock().session = Some(session);
-        Ok(view)
+        Ok(show(state, Work::Song(Box::new(session))))
     })
     .await
 }
 
-/// Rend le morceau ouvert à une interface qui vient d'être rechargée, en attendant la fin
+/// Rend le travail ouvert à une interface qui vient d'être rechargée, en attendant la fin
 /// du traitement en cours.
 #[tauri::command]
-pub async fn resume(app: AppHandle) -> Answer<Option<SessionView>> {
+pub async fn resume(app: AppHandle) -> Answer<Option<Opened>> {
     blocking(move || {
         let state = app.state::<AppState>();
         while state.is_busy() {
@@ -268,25 +377,21 @@ pub async fn resume(app: AppHandle) -> Answer<Option<SessionView>> {
         }
         let mut inner = state.lock();
         let failure = inner.failure.take();
-        match (&inner.session, failure) {
-            (Some(session), _) => Ok(Some(SessionView::new(session))),
-            (None, Some(failure)) => Err(failure),
-            (None, None) => Ok(None),
+        if let Some(session) = &inner.session {
+            return Ok(Some(Opened::Song(SessionView::new(session))));
         }
+        if let Some(score) = &inner.score {
+            return Ok(Some(Opened::Score(ScoreView::new(score))));
+        }
+        failure.map_or(Ok(None), Err)
     })
     .await?
 }
 
 /// Rouvre le travail interrompu par l'arrêt de l'application.
 #[tauri::command]
-pub async fn recover(app: AppHandle) -> Answer<SessionView> {
-    heavy(app, |_, state, _| {
-        let session = state.recovery.load()?;
-        let view = SessionView::new(&session);
-        state.lock().session = Some(session);
-        Ok(view)
-    })
-    .await
+pub async fn recover(app: AppHandle) -> Answer<Opened> {
+    heavy(app, |_, state, _| Ok(show(state, state.recovery.load()?))).await
 }
 
 /// Retient les corrections et les réglages en cours, pour les retrouver après un arrêt.
@@ -304,10 +409,13 @@ pub async fn remember(state: State<'_, AppState>, draft: Draft) -> Answer<()> {
     state.recovery.note(&draft).map_err(text)
 }
 
-/// Quitte le morceau ouvert, ou renonce au travail interrompu.
+/// Quitte le travail ouvert, ou renonce au travail interrompu.
 #[tauri::command]
 pub async fn leave(state: State<'_, AppState>) -> Answer<()> {
-    state.lock().session = None;
+    {
+        let mut inner = state.lock();
+        (inner.session, inner.score) = (None, None);
+    }
     state.recovery.forget();
     Ok(())
 }
@@ -379,7 +487,7 @@ pub async fn record_stop(app: AppHandle, keep: bool) -> Answer<Option<Picked>> {
         if !keep {
             return Ok(None);
         }
-        Ok(Some(state.pick(take.save(&state.takes)?)))
+        Ok(Some(state.pick(vec![take.save(&state.takes)?])))
     })
     .await?
 }
@@ -469,7 +577,7 @@ pub async fn audio(state: State<'_, AppState>, track: Track) -> Answer<Response>
     Ok(pcm(samples))
 }
 
-fn pcm(samples: &[i16]) -> Response {
+pub fn pcm(samples: &[i16]) -> Response {
     Response::new(
         samples
             .iter()
@@ -515,7 +623,7 @@ pub async fn save_project(
         Some(path) => path,
         None => {
             let name = format!("{}.{PROJECT_EXTENSION}", safe_name(&title));
-            match save_dialog(&app, name, "Projet Chantepart", PROJECT_EXTENSION).await? {
+            match choose_path(&app, name, "Projet Chantepart", PROJECT_EXTENSION).await? {
                 Some(path) => path,
                 None => return Ok(false),
             }
@@ -571,7 +679,7 @@ pub async fn export_score(
         instrument.name,
         score.level.name()
     ));
-    let Some(path) = save_dialog(&app, format!("{name}.{extension}"), label, extension).await?
+    let Some(path) = choose_path(&app, format!("{name}.{extension}"), label, extension).await?
     else {
         return Ok(None);
     };
@@ -612,12 +720,7 @@ pub async fn export_parts(
     paper: Paper,
 ) -> Answer<Option<String>> {
     blocking(move || {
-        let choice = app
-            .dialog()
-            .file()
-            .set_title("Dossier des partitions")
-            .blocking_pick_folder();
-        let Some(folder) = local(choice) else {
+        let Some(folder) = choose_folder(&app) else {
             return Ok(None);
         };
         for part in &parts {
@@ -643,39 +746,69 @@ pub async fn export_parts(
     .map_err(text)
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|_| "L'opération s'est arrêtée de façon inattendue.".to_owned())
 }
 
-async fn save_dialog(
+/// Fenêtre de choix, ouverte là où l'utilisateur en était, sinon dans ses documents. Sans cela, une
+/// AppImage proposerait son propre dossier, qui disparaît avec elle.
+fn dialog(app: &AppHandle) -> FileDialogBuilder<Wry> {
+    let paths = app.path();
+    let last = app.state::<AppState>().lock().folder.clone();
+    let folder = [last, paths.document_dir().ok(), paths.home_dir().ok()]
+        .into_iter()
+        .flatten()
+        .find(|f| f.is_dir());
+    let dialog = app.dialog().file();
+    match folder {
+        Some(folder) => dialog.set_directory(folder),
+        None => dialog,
+    }
+}
+
+/// Dossier où écrire plusieurs partitions.
+pub fn choose_folder(app: &AppHandle) -> Option<PathBuf> {
+    let folder = local(
+        dialog(app)
+            .set_title("Dossier des partitions")
+            .blocking_pick_folder(),
+    )?;
+    app.state::<AppState>().lock().folder = Some(folder.clone());
+    Some(folder)
+}
+
+pub async fn choose_path(
     app: &AppHandle,
     name: String,
     label: &'static str,
     extension: &'static str,
 ) -> Answer<Option<PathBuf>> {
-    let app = app.clone();
+    let asker = app.clone();
     let choice = blocking(move || {
-        app.dialog()
-            .file()
+        dialog(&asker)
             .set_file_name(name)
             .add_filter(label, &[extension])
             .blocking_save_file()
     })
     .await?;
-    Ok(local(choice).map(|path| match path.extension() {
+    let Some(path) = local(choice) else {
+        return Ok(None);
+    };
+    app.state::<AppState>().lock().folder = path.parent().map(Path::to_path_buf);
+    Ok(Some(match path.extension() {
         Some(_) => path,
         None => path.with_extension(extension),
     }))
 }
 
-fn local(choice: Option<FilePath>) -> Option<PathBuf> {
+pub fn local(choice: Option<FilePath>) -> Option<PathBuf> {
     choice.and_then(|p| p.into_path().ok())
 }
 
 /// Nom de fichier accepté par Windows comme par Linux.
-fn safe_name(title: &str) -> String {
+pub fn safe_name(title: &str) -> String {
     let clean: String = title
         .chars()
         .map(|c| match c {

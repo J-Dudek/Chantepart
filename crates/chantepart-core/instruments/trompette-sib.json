@@ -2,32 +2,28 @@
   "id": "trompette-sib",
   "name": "Trompette si♭",
   "family": "Cuivres",
+  "aliases": ["trompette", "trumpet", "trompete", "tromba", "tpt", "trp", "clairon"],
   "transposition": 2,
   "clef": "G2",
   "levels": {
     "beginner": {
-      "range": [
-        60,
-        72
-      ],
+      "range": [60, 72],
       "maxAccidentals": 1
     },
     "intermediate": {
-      "range": [
-        57,
-        79
-      ],
+      "range": [57, 79],
       "maxAccidentals": 3
     },
     "expert": {
-      "range": [
-        54,
-        84
-      ],
+      "range": [54, 84],
       "maxAccidentals": 7
     }
   },
   "centre": 68,
   "breath": true,
-  "sound": { "bank": "trompette", "shift": 0, "program": 56 }
+  "sound": {
+    "bank": "trompette",
+    "shift": 0,
+    "program": 56
+  }
 }

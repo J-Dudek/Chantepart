@@ -27,7 +27,7 @@ pub struct ModelInfo {
     /// Nom du fichier à télécharger, aussi accepté en import manuel.
     pub file: &'static str,
     #[serde(skip)]
-    sha256: &'static str,
+    pub sha256: &'static str,
 }
 
 const SEPARATOR: ModelInfo = ModelInfo {
@@ -137,20 +137,9 @@ impl Models {
     }
 
     fn fetch(&self, wanted: &[ModelInfo], job: &Job) -> Result<()> {
-        let total: u64 = wanted.iter().map(|m| m.size).sum();
-        let mut done = 0;
-        std::fs::create_dir_all(&self.dir).map_err(|e| Error::file(&self.dir, e))?;
-        for model in wanted {
-            let partial = self.dir.join(format!("{}.part", model.file));
-            let result = download(model, &partial, |bytes| {
-                job.step(Stage::Download, (done + bytes) as f32 / total as f32)
-            })
-            .and_then(|()| self.adopt(model, &partial));
-            let _ = std::fs::remove_file(&partial);
-            result?;
-            done += model.size;
-        }
-        Ok(())
+        obtain(&self.dir, wanted, job, |model, file| {
+            self.adopt(model, file)
+        })
     }
 
     /// Installe un modèle déjà téléchargé par l'utilisateur (poste sans accès à GitHub).
@@ -174,9 +163,7 @@ impl Models {
 
     /// Vérifie l'empreinte de `file` puis le met en place.
     fn adopt(&self, model: &ModelInfo, file: &Path) -> Result<()> {
-        if sha256(file)? != model.sha256 {
-            return Err(Error::Checksum(model.file.into()));
-        }
+        model.verify(file)?;
         if model.file == SEPARATOR.file {
             let target = self.separator();
             return std::fs::rename(file, &target).map_err(|e| Error::file(target, e));
@@ -186,6 +173,41 @@ impl Models {
         }
         extract(file, &self.transcriber())
     }
+}
+
+impl ModelInfo {
+    /// Vérifie qu'un fichier est bien celui attendu.
+    pub fn verify(&self, file: &Path) -> Result<()> {
+        if sha256(file)? == self.sha256 {
+            Ok(())
+        } else {
+            Err(Error::Checksum(self.file.into()))
+        }
+    }
+}
+
+/// Télécharge des fichiers dans `dir`, l'un après l'autre. `adopt` vérifie chacun et le met
+/// en place ; rien ne reste s'il refuse.
+pub fn obtain(
+    dir: &Path,
+    wanted: &[ModelInfo],
+    job: &Job,
+    adopt: impl Fn(&ModelInfo, &Path) -> Result<()>,
+) -> Result<()> {
+    let total: u64 = wanted.iter().map(|m| m.size).sum();
+    let mut done = 0;
+    std::fs::create_dir_all(dir).map_err(|e| Error::file(dir, e))?;
+    for model in wanted {
+        let partial = dir.join(format!("{}.part", model.file));
+        let result = download(model, &partial, |bytes| {
+            job.step(Stage::Download, (done + bytes) as f32 / total as f32)
+        })
+        .and_then(|()| adopt(model, &partial));
+        let _ = std::fs::remove_file(&partial);
+        result?;
+        done += model.size;
+    }
+    Ok(())
 }
 
 fn file_name(path: &Path) -> String {

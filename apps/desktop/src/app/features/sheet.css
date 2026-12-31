@@ -1,0 +1,129 @@
+.top .j6n-segmented label {
+  min-height: 32px;
+  padding-inline: var(--j6n-space-3);
+  white-space: nowrap;
+}
+
+.parts,
+.issues {
+  display: grid;
+  gap: var(--j6n-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts button,
+.issues button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--j6n-space-2);
+  width: 100%;
+  padding: var(--j6n-space-2) var(--j6n-space-3);
+  border: 0;
+  border-radius: var(--j6n-radius-md);
+  background: none;
+  color: var(--j6n-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.parts button:hover,
+.issues button:hover {
+  background: var(--j6n-surface-2);
+}
+
+.parts button[aria-current] {
+  background: var(--j6n-accent-soft);
+  font-weight: 600;
+}
+
+:is(.parts, .issues) button:focus-visible {
+  outline: none;
+  box-shadow: var(--j6n-ring);
+}
+
+.issues button {
+  display: block;
+  padding: var(--j6n-space-1) var(--j6n-space-2);
+}
+
+.issues strong {
+  display: block;
+}
+
+.issues p {
+  margin: 0;
+  padding: var(--j6n-space-1) var(--j6n-space-2);
+}
+
+aside details > summary {
+  cursor: pointer;
+}
+
+.tools label {
+  display: flex;
+  align-items: center;
+  gap: var(--j6n-space-2);
+  font-size: var(--j6n-text-sm);
+}
+
+.measure {
+  position-anchor: auto;
+  inset: auto;
+  position-area: bottom span-right;
+  min-width: 320px;
+}
+
+.measure label {
+  justify-content: space-between;
+  padding: var(--j6n-space-1) var(--j6n-space-3);
+}
+
+.measure select {
+  min-width: 150px;
+}
+
+.measure input {
+  width: 8ch;
+  height: 32px;
+  padding: 0 var(--j6n-space-2);
+  border: 1px solid var(--j6n-border-interactive);
+  border-radius: var(--j6n-radius-sm);
+  background: var(--j6n-surface);
+  color: var(--j6n-text);
+  font: inherit;
+}
+
+.tools .measure button {
+  height: auto;
+  padding: var(--j6n-space-2) var(--j6n-space-3);
+  border: 0;
+  border-radius: var(--j6n-radius-md);
+}
+
+.split {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.split.compared {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.split .scroll {
+  min-width: 0;
+}
+
+.split app-original {
+  min-width: 0;
+  border-left: 1px solid var(--j6n-border);
+}
+
+app-page-view.stale {
+  opacity: 0.6;
+}

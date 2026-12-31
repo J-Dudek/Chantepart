@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PAGE, SHEET } from './score';
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'fixture.json'), 'utf8'));
 
@@ -26,10 +27,16 @@ export async function fakeEngine(
     loop?: boolean;
     pending?: boolean;
     interrupted?: string;
+    /** Fichiers choisis. */
+    files?: { kind: string; names: string[] };
+    /** Ces fichiers sont donnés au lancement. */
+    atStart?: boolean;
+    /** Le moteur de lecture n'est pas encore installé. */
+    noEngine?: boolean;
   } = {},
 ) {
   await page.addInitScript(
-    ({ data, missing, hold, rap, loop, pending, interrupted }) => {
+    ({ data, sheet, scan, files, atStart, noEngine, missing, hold, rap, loop, pending, interrupted }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
       const models = [
@@ -78,6 +85,11 @@ export async function fakeEngine(
           patches: { notes: unknown }[];
           notes: unknown[];
           keep: boolean;
+          part: Record<string, unknown>;
+          wish: { instrument: string; level: string | null };
+          playing: { xml: string };
+          xml: string;
+          outputs: unknown[];
           event: string;
           handler: number;
         }) => unknown
@@ -86,18 +98,48 @@ export async function fakeEngine(
           version: '0.0.0',
           instruments: data.instruments,
           missing: missing ? models : [],
-          picked: null,
+          picked: atStart ? files : null,
+          engine: noEngine ? [{ ...models[0]!, name: 'Audiveris', role: 'Lit la musique imprimée' }] : [],
+          readsScores: true,
           lyrics: { ...models[0]!, name: 'Modèle P', size: 4.9e8 },
           hasLyrics: false,
           pending,
           interrupted,
         }),
         install_models: () => [],
-        pick_file: () => ({ name: 'clair.mp3', kind: 'audio' }),
-        open_picked: () => (hold ? new Promise((_, reject) => (cancelled = reject)) : session),
+        install_engine: () => [],
+        pick_file: () => files,
+        open_picked: () =>
+          hold
+            ? new Promise((_, reject) => (cancelled = reject))
+            : files.kind === 'audio'
+              ? { kind: 'song', view: session }
+              : { kind: 'score', view: sheet },
+        original_page: () => Uint8Array.from(atob(scan), (c) => c.charCodeAt(0)).buffer,
+        inspect: ({ xml }) =>
+          xml.includes('<duration>1</duration>') ? sheet.parts[0]!.issues.filter((i) => !i.fixed) : [],
+        version: ({ part, wish }) => ({
+          ...part,
+          instrument: wish.instrument,
+          label: wish.level ? `${wish.instrument}, ${wish.level}` : wish.instrument,
+        }),
+        follow_part: ({ playing }) => {
+          const ids = [...playing.xml.matchAll(/id="(note-\d+)"/g)].map((m) => m[1]);
+          return {
+            notes: ids.map((id, i) => ({ id, from: i, to: i + 1 })),
+            bars: [{ measure: 1, from: 0 }],
+            duration: ids.length,
+            tempo: 60,
+          };
+        },
+        perform_part: () => new ArrayBuffer(44100 * 4 * 12),
+        export_scores: ({ outputs }) => (outputs.length > 1 ? 'Fanfare' : 'Marche des étoiles.pdf'),
+        save_parts: () => true,
         resume: () =>
-          new Promise((resolve) => setTimeout(() => resolve({ ...session, title: 'Repris' }), 300)),
-        recover: () => ({ ...session, settings: { instrument: 'flute' } }),
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ kind: 'song', view: { ...session, title: 'Repris' } }), 300),
+          ),
+        recover: () => ({ kind: 'song', view: { ...session, settings: { instrument: 'flute' } } }),
         cancel: () => cancelled?.('Opération annulée.'),
         arrange: ({ options: o, patches }) => arrange(o, patches),
         amend: ({ options: o, patches, notes }) => {
@@ -109,7 +151,7 @@ export async function fakeEngine(
         export_parts: () => 'Fanfare',
         find_lyrics: () => 12,
         record_start: () => undefined,
-        record_stop: ({ keep }) => (keep ? { name: 'Enregistrement 1.wav', kind: 'audio' } : null),
+        record_stop: ({ keep }) => (keep ? { names: ['Enregistrement 1.wav'], kind: 'audio' } : null),
         audio: () => new ArrayBuffer(64000),
         perform: () => new ArrayBuffer(44100 * 4 * 20),
         save_project: () => true,
@@ -137,6 +179,11 @@ export async function fakeEngine(
     },
     {
       data: fixture,
+      sheet: SHEET,
+      scan: PAGE,
+      files: options.files ?? { kind: 'audio', names: ['clair.mp3'] },
+      atStart: options.atStart ?? false,
+      noEngine: options.noEngine ?? false,
       missing: options.missing ?? false,
       hold: options.hold ?? false,
       rap: options.rap ?? false,
@@ -154,7 +201,15 @@ export const calls = (page: Page, command: string): Promise<Call[]> =>
 /** Ouvre un morceau et attend la partition. */
 export async function openSong(page: Page, options: { rap?: boolean; loop?: boolean } = {}) {
   await fakeEngine(page, options);
-  await page.getByRole('button', { name: 'Choisir un fichier' }).click();
+  await page.getByRole('button', { name: 'Choisir un morceau' }).click();
   await page.getByRole('button', { name: /morceau complet/ }).click();
+  await page.locator('g.note').first().waitFor();
+}
+
+/** Lit une partition et attend sa gravure. */
+export async function openScore(page: Page) {
+  await fakeEngine(page, { files: { kind: 'pages', names: ['marche.pdf'] } });
+  await page.getByRole('button', { name: 'Choisir une partition' }).click();
+  await page.getByRole('button', { name: 'Lire la partition' }).click();
   await page.locator('g.note').first().waitFor();
 }

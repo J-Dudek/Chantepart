@@ -68,7 +68,7 @@
   <div class="j6n-field">
     <label class="j6n-label" for="instrument">Instrument</label>
     <select id="instrument" class="j6n-select" (change)="store.change({ instrument: value($event) })">
-      @for (family of families(); track family.name) {
+      @for (family of store.families(); track family.name) {
         <optgroup [label]="family.name">
           @for (instrument of family.instruments; track instrument.id) {
             <option [value]="instrument.id" [selected]="instrument.id === settings.instrument">
@@ -409,7 +409,15 @@
     aria-label="Partition, flèches gauche et droite pour choisir une note"
   >
     <div class="paper">
-      <app-score-view [zoom]="zoom()" />
+      <app-score-view
+        [xml]="store.engraving().xml"
+        [zoom]="zoom()"
+        [selected]="marks().selected"
+        [twins]="marks().twins"
+        [cursor]="marks().cursor"
+        [playing]="marks().playing"
+        (picked)="pick($event)"
+      />
     </div>
   </div>
   <p class="j6n-sr-only" aria-live="polite">{{ description() }}</p>

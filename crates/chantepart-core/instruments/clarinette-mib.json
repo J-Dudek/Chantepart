@@ -1,0 +1,29 @@
+{
+  "id": "clarinette-mib",
+  "name": "Clarinette mi♭",
+  "family": "Clarinettes",
+  "aliases": ["petite clarinette", "clarinette", "clarinet"],
+  "transposition": -3,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [52, 69],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [52, 84],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [52, 91],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 65,
+  "breath": true,
+  "sound": {
+    "bank": "clarinette",
+    "shift": 5,
+    "program": 71
+  }
+}

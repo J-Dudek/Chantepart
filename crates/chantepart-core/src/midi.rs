@@ -55,8 +55,54 @@ pub fn export(score: &Arrangement) -> Result<Vec<u8>> {
         ));
         clock = release;
     }
-    track.push(meta(MetaMessage::EndOfTrack));
+    write(track)
+}
 
+/// Note jouée, en secondes et en sons réels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Heard {
+    pub from: f64,
+    pub to: f64,
+    pub pitch: i32,
+    /// De 0 à 1.
+    pub force: f32,
+}
+
+/// Écrit une interprétation telle quelle : reprises déroulées, nuances et points d'orgue compris.
+pub fn heard(notes: &[Heard], program: u8, tempo: f64) -> Result<Vec<u8>> {
+    let tempo = tempo.clamp(20.0, 400.0);
+    let ticks = |seconds: f64| (seconds * tempo / 60.0 * f64::from(TICKS)).round() as u32;
+    let mut events: Vec<(u32, bool, u8, u8)> = Vec::new();
+    for note in notes {
+        let key = note.pitch.clamp(0, 127) as u8;
+        let start = ticks(note.from);
+        let force = (note.force.clamp(0.0, 1.0) * 90.0) as u8 + 30;
+        events.push((start, true, key, force));
+        events.push((ticks(note.to).max(start + 1), false, key, 0));
+    }
+    // Au même instant, une note s'arrête avant que la suivante commence.
+    events.sort_unstable();
+    let program = u7::new(program);
+    let mut track = vec![
+        meta(MetaMessage::Tempo(u24::new((60_000_000.0 / tempo) as u32))),
+        event(0, MidiMessage::ProgramChange { program }),
+    ];
+    let mut clock = 0;
+    for (at, on, key, force) in events {
+        let (key, vel) = (u7::new(key), u7::new(force));
+        let message = if on {
+            MidiMessage::NoteOn { key, vel }
+        } else {
+            MidiMessage::NoteOff { key, vel }
+        };
+        track.push(event(at - clock, message));
+        clock = at;
+    }
+    write(track)
+}
+
+fn write(mut track: Vec<TrackEvent>) -> Result<Vec<u8>> {
+    track.push(meta(MetaMessage::EndOfTrack));
     let smf = Smf {
         header: Header::new(
             Format::SingleTrack,
@@ -96,6 +142,34 @@ mod tests {
     };
     use crate::instrument::Level;
     use crate::rhythm::RhythmOptions;
+
+    #[test]
+    fn interpretation_libre() {
+        let note = |from, to, pitch| Heard {
+            from,
+            to,
+            pitch,
+            force: 0.5,
+        };
+        let data = heard(&[note(0.0, 0.5, 60), note(0.5, 1.5, 60)], 56, 120.0).unwrap();
+        let smf = Smf::parse(&data).unwrap();
+        let mut clock = 0;
+        let keys: Vec<(u32, bool)> = smf.tracks[0]
+            .iter()
+            .filter_map(|e| {
+                clock += e.delta.as_int();
+                match e.kind {
+                    TrackEventKind::Midi { message, .. } => match message {
+                        MidiMessage::NoteOn { .. } => Some((clock, true)),
+                        MidiMessage::NoteOff { .. } => Some((clock, false)),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(keys, [(0, true), (480, false), (480, true), (1440, false)]);
+    }
 
     #[test]
     fn sons_reels_quel_que_soit_l_instrument() {

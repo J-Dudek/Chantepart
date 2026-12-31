@@ -42,6 +42,9 @@ pub enum Error {
     Invalid(String),
     #[error("Export impossible : {0}")]
     Export(String),
+    /// Lecture d'une partition : le message est complet.
+    #[error("{0}")]
+    Sheet(String),
     #[error("Opération annulée.")]
     Cancelled,
 }

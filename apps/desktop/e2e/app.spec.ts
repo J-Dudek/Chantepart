@@ -5,16 +5,17 @@ import { calls, fakeEngine, openSong } from './engine';
 const note = (page: Page, index: number) => page.locator('g.note').nth(index).locator('.notehead');
 const current = (page: Page) => page.locator('footer .current');
 
-test('installe les modèles puis arrive à l’accueil', async ({ page }) => {
+test('installe les modèles au premier morceau, pas avant', async ({ page }) => {
   await fakeEngine(page, { missing: true });
+  await page.getByRole('button', { name: 'Choisir un morceau' }).click();
   await expect(page.getByText('Modèle A')).toBeVisible();
-  await page.getByRole('button', { name: 'Télécharger les modèles' }).click();
-  await expect(page.getByRole('heading', { name: 'Chantepart' })).toBeVisible();
+  await page.getByRole('button', { name: 'Télécharger' }).click();
+  await expect(page.getByRole('button', { name: /morceau complet/ })).toBeVisible();
 });
 
 test('montre la progression et permet d’annuler', async ({ page }) => {
   await fakeEngine(page, { hold: true });
-  await page.getByRole('button', { name: 'Choisir un fichier' }).click();
+  await page.getByRole('button', { name: 'Choisir un morceau' }).click();
   await page.getByRole('button', { name: /morceau complet/ }).click();
   await page.evaluate(() => window.fire('progress', { stage: 'separate', ratio: 0.42 }));
   await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '42');
@@ -26,7 +27,7 @@ test('montre la progression et permet d’annuler', async ({ page }) => {
 test('refuse un fichier déposé qui n’est pas un morceau', async ({ page }) => {
   await fakeEngine(page);
   await expect(page.getByRole('heading', { name: 'Chantepart' })).toBeVisible();
-  await page.evaluate(() => window.fire('dropped', { name: 'virus.exe', kind: 'unsupported' }));
+  await page.evaluate(() => window.fire('dropped', { names: ['virus.exe'], kind: 'unsupported' }));
   await expect(page.getByRole('alert')).toContainText('virus.exe');
 });
 
@@ -186,7 +187,7 @@ test('enregistre au micro puis écrit la partition', async ({ page }) => {
   await expect(page.getByRole('meter')).toHaveAttribute('aria-valuenow', '88');
   await page.getByRole('button', { name: /Terminer/ }).click();
   await page.locator('g.note').first().waitFor();
-  expect((await calls(page, 'open_picked'))[0]!.args).toEqual({ solo: true });
+  expect((await calls(page, 'open_picked'))[0]!.args).toEqual({ solo: true, order: [0] });
 });
 
 test('répète la sélection en boucle', async ({ page }) => {
@@ -299,7 +300,7 @@ test('propose de reprendre le travail interrompu', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Reprendre « Hier encore » ?' })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   // Ouvrir autre chose demande confirmation.
-  await page.getByRole('button', { name: 'Choisir un fichier' }).click();
+  await page.getByRole('button', { name: 'Choisir un morceau' }).click();
   await expect(page.getByRole('dialog')).toContainText('Renoncer à « Hier encore » ?');
   await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
   await page.getByRole('button', { name: 'Reprendre' }).click();

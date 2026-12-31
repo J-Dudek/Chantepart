@@ -151,6 +151,7 @@ dd {
 .stepper input,
 .stepper select,
 .tools button,
+.view button,
 .tools select,
 .tools .lyric,
 footer select {
@@ -166,22 +167,22 @@ footer select {
 }
 
 .stepper button,
-.tools button {
+:is(.tools, .view) button {
   cursor: pointer;
 }
 
 .stepper button:hover:not(:disabled),
-.tools button:hover:not(:disabled) {
+:is(.tools, .view) button:hover:not(:disabled) {
   background: var(--j6n-surface-2);
 }
 
-.tools button:disabled,
+:is(.tools, .view) button:disabled,
 .stepper button:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.tools button[aria-pressed='true'] {
+:is(.tools, .view) button[aria-pressed='true'] {
   border-color: var(--j6n-accent);
   background: var(--j6n-accent-soft);
 }
@@ -275,6 +276,11 @@ footer label {
 
 .tools .lyric {
   width: 12ch;
+}
+
+.view {
+  display: flex;
+  gap: var(--j6n-space-1);
 }
 
 .loop input {

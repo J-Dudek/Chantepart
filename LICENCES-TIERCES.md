@@ -13,6 +13,16 @@ Ils ne sont pas inclus dans Chantepart : l'application les télécharge chez leu
 Pour un usage commercial ou une distribution large, il faut remplacer GAME et obtenir l'accord des
 auteurs de Kim Vocal 2.
 
+## Moteur de lecture des partitions
+
+Il n'est pas inclus non plus. L'application le télécharge chez ses auteurs à la première partition, sans le
+modifier, et le lance comme un programme indépendant.
+
+| Composant | Auteurs | Licence |
+|---|---|---|
+| [Audiveris 5.11](https://github.com/Audiveris/audiveris) | Audiveris | AGPL-3.0 |
+| [Données de Tesseract 4.1](https://github.com/tesseract-ocr/tessdata), français et anglais | Google, Tesseract | Apache-2.0 |
+
 ## Composants inclus
 
 | Composant | Licence |
@@ -28,7 +38,7 @@ auteurs de Kim Vocal 2.
 | Police DejaVu Serif | licence DejaVu (Bitstream Vera) |
 | Polices Sora et IBM Plex Mono (design-j6n) | SIL OFL 1.1 |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | MPL-2.0 |
-| [Tauri](https://tauri.app), [Angular](https://angular.dev), Rubato, RealFFT, svg2pdf, tar, bzip2, CPAL | MIT ou Apache-2.0 |
+| [Tauri](https://tauri.app), [Angular](https://angular.dev), Rubato, RealFFT, svg2pdf, [hayro](https://github.com/LaurenzV/hayro), image, tiff, roxmltree, tar, cab, msi, bzip2, ruzstd, CPAL | MIT ou Apache-2.0 |
 
 Les textes des licences se trouvent dans `crates/chantepart-core/fonts` (polices) et
 `crates/chantepart-core/modeles` (Basic Pitch).
