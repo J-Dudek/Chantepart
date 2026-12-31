@@ -7,6 +7,7 @@ use chantepart_core::project::{Project, Sounds};
 use serde::Serialize;
 
 use crate::recorder::Recorder;
+use crate::recovery::Recovery;
 
 pub struct AppState {
     pub models: Models,
@@ -14,6 +15,7 @@ pub struct AppState {
     pub takes: PathBuf,
     pub recorder: Mutex<Option<Recorder>>,
     pub cancel: Arc<AtomicBool>,
+    pub recovery: Recovery,
     busy: AtomicBool,
     inner: Mutex<Inner>,
 }
@@ -25,6 +27,8 @@ pub struct Inner {
     pub session: Option<Session>,
     /// Fichier à proposer dès l'ouverture de l'application.
     pub at_start: Option<Picked>,
+    /// Échec du dernier traitement, pour une interface rechargée entre-temps.
+    pub failure: Option<String>,
 }
 
 pub struct Session {
@@ -32,6 +36,8 @@ pub struct Session {
     /// Fichier projet, une fois enregistré.
     pub path: Option<PathBuf>,
     pub audio: Option<Sounds>,
+    /// Modifié depuis le dernier enregistrement.
+    pub dirty: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -60,6 +66,7 @@ impl AppState {
             takes: data.join("enregistrements"),
             recorder: Mutex::default(),
             cancel: Arc::default(),
+            recovery: Recovery::new(data.join("reprise")),
             busy: AtomicBool::new(false),
             inner: Mutex::default(),
         }
@@ -97,6 +104,10 @@ impl AppState {
         }
         self.cancel.store(false, Ordering::Relaxed);
         Ok(Busy(&self.busy))
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::Acquire)
     }
 }
 

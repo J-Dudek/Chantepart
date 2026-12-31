@@ -24,7 +24,9 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::paths;
 use crate::recorder::Recorder;
+use crate::recovery::Draft;
 use crate::state::{AUDIO_EXTENSIONS, AppState, Kind, PROJECT_EXTENSION, Picked, Session};
+use crate::system;
 
 type Answer<T> = Result<T, String>;
 
@@ -45,6 +47,10 @@ pub struct Bootstrap {
     /// Modèle facultatif des paroles.
     lyrics: ModelInfo,
     has_lyrics: bool,
+    /// L'interface vient d'être rechargée : un traitement ou un morceau l'attend.
+    pending: bool,
+    /// Titre d'un travail interrompu par l'arrêt de l'application.
+    interrupted: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +65,7 @@ pub struct SessionView {
     has_voice: bool,
     has_lead: bool,
     saved: bool,
+    dirty: bool,
     /// Nombre de mots reconnus.
     words: usize,
     patches: Vec<Patch>,
@@ -80,6 +87,7 @@ impl SessionView {
             has_voice: !project.analysis.notes.is_empty(),
             has_lead: !project.analysis.lead.is_empty(),
             saved: session.path.is_some(),
+            dirty: session.dirty,
             words: project.analysis.words.len(),
             patches: project.patches.clone(),
             settings: project.settings.clone(),
@@ -114,21 +122,37 @@ async fn heavy<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&AppHandle, &AppState, &Job) -> Result<T, Error> + Send + 'static,
 ) -> Answer<T> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let _busy = state.start()?;
-        let report = reporter(&app);
-        let job = Job::new(&report, &state.cancel);
-        work(&app, &state, &job).map_err(text)
+    let shared = app.clone();
+    let done = blocking(move || {
+        // Un fil à part : sa priorité baissée ne se relève plus.
+        std::thread::spawn(move || {
+            system::work_in_background();
+            let state = app.state::<AppState>();
+            let _busy = state.start()?;
+            let report = reporter(&app);
+            let job = Job::new(&report, &state.cancel);
+            work(&app, &state, &job).map_err(text)
+        })
+        .join()
     })
-    .await
+    .await?
     // Un décodeur qui échoue brutalement ne doit pas fermer l'application.
-    .map_err(|_| "Le traitement s'est arrêté de façon inattendue.".to_owned())?
+    .unwrap_or_else(|_| Err("Le traitement s'est arrêté de façon inattendue.".into()));
+    shared.state::<AppState>().lock().failure = done.as_ref().err().cloned();
+    done
 }
 
 #[tauri::command]
 pub fn bootstrap(state: State<AppState>) -> Bootstrap {
+    let pending = state.is_busy() || state.lock().session.is_some();
+    let draft = if pending {
+        None
+    } else {
+        state.recovery.draft()
+    };
     Bootstrap {
+        pending,
+        interrupted: draft.map(|d| d.title),
         version: env!("CARGO_PKG_VERSION"),
         instruments: instrument::all(),
         missing: state.models.missing(),
@@ -202,6 +226,7 @@ pub async fn open_picked(app: AppHandle, solo: bool) -> Answer<SessionView> {
                 project,
                 path: Some(path),
                 audio,
+                dirty: false,
             }
         } else {
             if let Some(model) = state.models.missing().first() {
@@ -216,13 +241,75 @@ pub async fn open_picked(app: AppHandle, solo: bool) -> Answer<SessionView> {
                     mix: sound::to_pcm16(&outcome.mix, LISTEN_RATE)?,
                     voice: sound::to_pcm16(&outcome.voice, LISTEN_RATE)?,
                 }),
+                dirty: true,
             }
         };
+        if session.dirty {
+            // Une copie de secours manquée ne prive pas du résultat.
+            let _ = state.recovery.keep(&session);
+        } else {
+            state.recovery.forget();
+        }
         let view = SessionView::new(&session);
         state.lock().session = Some(session);
         Ok(view)
     })
     .await
+}
+
+/// Rend le morceau ouvert à une interface qui vient d'être rechargée, en attendant la fin
+/// du traitement en cours.
+#[tauri::command]
+pub async fn resume(app: AppHandle) -> Answer<Option<SessionView>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        while state.is_busy() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let mut inner = state.lock();
+        let failure = inner.failure.take();
+        match (&inner.session, failure) {
+            (Some(session), _) => Ok(Some(SessionView::new(session))),
+            (None, Some(failure)) => Err(failure),
+            (None, None) => Ok(None),
+        }
+    })
+    .await?
+}
+
+/// Rouvre le travail interrompu par l'arrêt de l'application.
+#[tauri::command]
+pub async fn recover(app: AppHandle) -> Answer<SessionView> {
+    heavy(app, |_, state, _| {
+        let session = state.recovery.load()?;
+        let view = SessionView::new(&session);
+        state.lock().session = Some(session);
+        Ok(view)
+    })
+    .await
+}
+
+/// Retient les corrections et les réglages en cours, pour les retrouver après un arrêt.
+#[tauri::command]
+pub async fn remember(state: State<'_, AppState>, draft: Draft) -> Answer<()> {
+    let draft = {
+        let mut inner = state.lock();
+        let Some(session) = &mut inner.session else {
+            return Ok(());
+        };
+        let project = session.path.clone();
+        Draft { project, ..draft }.apply(session);
+        Draft::of(session)
+    };
+    state.recovery.note(&draft).map_err(text)
+}
+
+/// Quitte le morceau ouvert, ou renonce au travail interrompu.
+#[tauri::command]
+pub async fn leave(state: State<'_, AppState>) -> Answer<()> {
+    state.lock().session = None;
+    state.recovery.forget();
+    Ok(())
 }
 
 fn start_runtime(app: &AppHandle) -> Result<(), Error> {
@@ -252,6 +339,8 @@ pub async fn find_lyrics(app: AppHandle) -> Answer<usize> {
         let count = words.len();
         if let Some(session) = &mut state.lock().session {
             session.project.analysis.words = words;
+            session.dirty = true;
+            let _ = state.recovery.keep(session);
         }
         Ok(count)
     })
@@ -270,6 +359,8 @@ pub async fn record_start(app: AppHandle) -> Answer<()> {
         *recorder = Some(Recorder::start(move |level| {
             let _ = events.emit("level", level);
         })?);
+        // Le serveur de son a pu rétablir les limites habituelles.
+        system::warn_realtime_threads();
         Ok(())
     })
     .await?
@@ -442,6 +533,8 @@ pub async fn save_project(
         .save(&path, session.audio.as_ref())
         .map_err(text)?;
     session.path = Some(path);
+    session.dirty = false;
+    state.recovery.forget();
     Ok(true)
 }
 

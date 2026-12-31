@@ -43,6 +43,31 @@ export class Backend {
     return invoke('open_picked', { solo });
   }
 
+  /** Le morceau ouvert, une fois fini le traitement en cours. */
+  resume(): Promise<Session | null> {
+    return invoke('resume');
+  }
+
+  /** Rouvre le travail interrompu par l'arrêt de l'application. */
+  recover(): Promise<Session> {
+    return invoke('recover');
+  }
+
+  /** Copie de secours des corrections et des réglages. */
+  remember(draft: {
+    title: string;
+    artist: string;
+    patches: readonly Patch[];
+    settings: Settings;
+  }): Promise<void> {
+    return invoke('remember', { draft });
+  }
+
+  /** Quitte le morceau ouvert, ou renonce au travail interrompu. */
+  leave(): Promise<void> {
+    return invoke('leave');
+  }
+
   cancel(): Promise<void> {
     return invoke('cancel');
   }

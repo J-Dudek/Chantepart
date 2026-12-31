@@ -506,6 +506,7 @@ version = "0.1.0"
 dependencies = [
  "chantepart-core",
  "cpal",
+ "rustix",
  "serde",
  "serde_json",
  "tauri",

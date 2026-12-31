@@ -3,7 +3,9 @@
 mod commands;
 mod paths;
 mod recorder;
+mod recovery;
 mod state;
+mod system;
 
 use tauri::{DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -29,6 +31,7 @@ fn choose_renderer() {
 }
 
 fn main() {
+    system::warn_realtime_threads();
     #[cfg(target_os = "linux")]
     choose_renderer();
     tauri::Builder::default()
@@ -89,6 +92,10 @@ fn main() {
             commands::pick_file,
             commands::open_picked,
             commands::cancel,
+            commands::resume,
+            commands::recover,
+            commands::remember,
+            commands::leave,
             commands::arrange,
             commands::engrave,
             commands::audio,

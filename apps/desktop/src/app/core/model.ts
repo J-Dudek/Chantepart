@@ -117,6 +117,10 @@ export interface Bootstrap {
   /** Modèle facultatif des paroles. */
   lyrics: ModelInfo;
   hasLyrics: boolean;
+  /** L'interface vient d'être rechargée : un traitement ou un morceau l'attend. */
+  pending: boolean;
+  /** Titre d'un travail interrompu par l'arrêt de l'application. */
+  interrupted: string | null;
 }
 
 export interface Session {
@@ -129,6 +133,7 @@ export interface Session {
   hasVoice: boolean;
   hasLead: boolean;
   saved: boolean;
+  dirty: boolean;
   /** Nombre de mots reconnus. */
   words: number;
   patches: Patch[];

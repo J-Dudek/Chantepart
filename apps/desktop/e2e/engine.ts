@@ -19,10 +19,17 @@ declare global {
 /** Remplace le moteur Rust par des réponses enregistrées. */
 export async function fakeEngine(
   page: Page,
-  options: { missing?: boolean; hold?: boolean; rap?: boolean; loop?: boolean } = {},
+  options: {
+    missing?: boolean;
+    hold?: boolean;
+    rap?: boolean;
+    loop?: boolean;
+    pending?: boolean;
+    interrupted?: string;
+  } = {},
 ) {
   await page.addInitScript(
-    ({ data, missing, hold, rap, loop }) => {
+    ({ data, missing, hold, rap, loop, pending, interrupted }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
       const models = [
@@ -44,6 +51,22 @@ export async function fakeEngine(
         level: o['level'],
         notes: patches.at(-1)?.notes ?? score.notes,
       });
+      const session = {
+        title: data.score.title,
+        artist: data.score.artist,
+        duration: 16,
+        hasAudio: true,
+        spoken: rap ? 0.6 : 0,
+        hasVoice: true,
+        hasLead: true,
+        saved: false,
+        dirty: true,
+        words: 0,
+        patches: [],
+        settings: null,
+        listenRate: 32000,
+        performRate: 44100,
+      };
       window.calls = [];
       window.fire = (event, payload) =>
         listeners.get(event)?.forEach((id) => handlers.get(id)?.({ event, id, payload }));
@@ -66,27 +89,15 @@ export async function fakeEngine(
           picked: null,
           lyrics: { ...models[0]!, name: 'Modèle P', size: 4.9e8 },
           hasLyrics: false,
+          pending,
+          interrupted,
         }),
         install_models: () => [],
         pick_file: () => ({ name: 'clair.mp3', kind: 'audio' }),
-        open_picked: () =>
-          hold
-            ? new Promise((_, reject) => (cancelled = reject))
-            : {
-                title: data.score.title,
-                artist: data.score.artist,
-                duration: 16,
-                hasAudio: true,
-                spoken: rap ? 0.6 : 0,
-                hasVoice: true,
-                hasLead: true,
-                saved: false,
-                words: 0,
-                patches: [],
-                settings: null,
-                listenRate: 32000,
-                performRate: 44100,
-              },
+        open_picked: () => (hold ? new Promise((_, reject) => (cancelled = reject)) : session),
+        resume: () =>
+          new Promise((resolve) => setTimeout(() => resolve({ ...session, title: 'Repris' }), 300)),
+        recover: () => ({ ...session, settings: { instrument: 'flute' } }),
         cancel: () => cancelled?.('Opération annulée.'),
         arrange: ({ options: o, patches }) => arrange(o, patches),
         amend: ({ options: o, patches, notes }) => {
@@ -130,6 +141,8 @@ export async function fakeEngine(
       hold: options.hold ?? false,
       rap: options.rap ?? false,
       loop: options.loop ?? false,
+      pending: options.pending ?? false,
+      interrupted: options.interrupted ?? null,
     },
   );
   await page.goto('/');

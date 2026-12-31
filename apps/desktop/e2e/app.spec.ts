@@ -287,3 +287,30 @@ for (const scheme of ['light', 'dark'] as const) {
     await check();
   });
 }
+
+test('retrouve l’analyse quand l’interface est rechargée', async ({ page }) => {
+  await fakeEngine(page, { pending: true });
+  await expect(page.getByRole('heading', { name: 'Partition de « Repris »' })).toBeAttached();
+  await expect(page.locator('g.note').first()).toBeVisible();
+});
+
+test('propose de reprendre le travail interrompu', async ({ page }) => {
+  await fakeEngine(page, { interrupted: 'Hier encore' });
+  await expect(page.getByRole('heading', { name: 'Reprendre « Hier encore » ?' })).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // Ouvrir autre chose demande confirmation.
+  await page.getByRole('button', { name: 'Choisir un fichier' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Renoncer à « Hier encore » ?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  await page.getByRole('button', { name: 'Reprendre' }).click();
+  await expect(page.getByLabel('Instrument', { exact: true })).toHaveValue('flute');
+});
+
+test('garde une copie de secours de chaque correction', async ({ page }) => {
+  await openSong(page);
+  await note(page, 0).click();
+  await page.keyboard.press('Delete');
+  await expect
+    .poll(async () => (await calls(page, 'remember')).at(-1)?.args['draft'])
+    .toMatchObject({ title: 'Au clair de la lune', patches: [{}] });
+});

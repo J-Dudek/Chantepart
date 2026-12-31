@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Backend } from './backend';
 import {
   Bootstrap,
@@ -42,6 +42,8 @@ export const DEFAULTS: Settings = {
 };
 
 const HISTORY = 200;
+/** Délai avant la copie de secours d'un changement, en millisecondes. */
+const REMEMBER = 400;
 const CANCELLED = 'Opération annulée.';
 
 const message = (error: unknown): string =>
@@ -64,6 +66,8 @@ export class Store {
   readonly error = signal('');
   readonly info = signal('');
   readonly question = signal<Question | null>(null);
+  /** Titre d'un travail interrompu par l'arrêt de l'application. */
+  readonly interrupted = signal<string | null>(null);
 
   readonly session = signal<Session | null>(null);
   readonly settings = signal<Settings>(DEFAULTS);
@@ -115,6 +119,23 @@ export class Store {
   private turn = 0;
   private engravings = 0;
 
+  constructor() {
+    // Chaque changement est copié : rien ne se perd si l'application s'arrête.
+    effect((onCleanup) => {
+      const session = this.session();
+      const [patches, settings] = [this.patches(), this.settings()];
+      if (!session || !this.dirty()) {
+        return;
+      }
+      const { title, artist } = session;
+      const timer = setTimeout(
+        () => void this.backend.remember({ title, artist, patches, settings }).catch(() => undefined),
+        REMEMBER,
+      );
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
   async start(): Promise<void> {
     try {
       const boot: Bootstrap = await this.backend.bootstrap();
@@ -130,6 +151,16 @@ export class Store {
         this.backend.onClose(() => this.mayClose()),
       ]);
       this.phase.set(boot.missing.length ? 'setup' : 'home');
+      this.interrupted.set(boot.interrupted);
+      if (boot.pending) {
+        await this.work('home', async () => {
+          const session = await this.backend.resume();
+          if (session) {
+            await this.enter(session);
+          }
+        });
+        return;
+      }
       if (boot.picked) {
         await this.choose(boot.picked);
       }
@@ -228,32 +259,49 @@ export class Store {
 
   async open(solo: boolean): Promise<void> {
     await this.work('home', async () => {
-      const session = await this.backend.openPicked(solo);
-      this.player.reset();
-      this.picked.set(null);
-      this.session.set(session);
-      this.patches.set(session.patches);
-      this.past.set([]);
-      this.future.set([]);
-      this.everyLoop.set(false);
-      const saved = session.settings ?? {};
-      this.settings.set({
-        ...DEFAULTS,
-        instrument: this.settings().instrument,
-        level: this.settings().level,
-        // Morceau instrumental : il n'y a que les instruments à suivre.
-        follow: session.hasVoice ? 'voice' : 'instruments',
-        ...saved,
-        rhythm: { ...DEFAULTS.rhythm, ...saved.rhythm },
-        view: { ...DEFAULTS.view, ...saved.view },
-      });
-      this.score.set(null);
-      this.engraving.set({ xml: '', passes: {} });
-      this.select(null);
-      await this.load();
-      this.dirty.set(!session.saved);
-      this.phase.set('editor');
+      await this.enter(await this.backend.openPicked(solo));
     });
+  }
+
+  /** Rouvre le travail interrompu par l'arrêt de l'application. */
+  async recover(): Promise<void> {
+    await this.work('home', async () => this.enter(await this.backend.recover()));
+  }
+
+  /** Renonce au travail interrompu. */
+  async discard(): Promise<void> {
+    this.interrupted.set(null);
+    await this.backend.leave();
+  }
+
+  /** Affiche un morceau analysé ou rouvert. */
+  private async enter(session: Session): Promise<void> {
+    this.player.reset();
+    this.interrupted.set(null);
+    this.picked.set(null);
+    this.dirty.set(false);
+    this.session.set(session);
+    this.patches.set(session.patches);
+    this.past.set([]);
+    this.future.set([]);
+    this.everyLoop.set(false);
+    const saved = session.settings ?? {};
+    this.settings.set({
+      ...DEFAULTS,
+      instrument: this.settings().instrument,
+      level: this.settings().level,
+      // Morceau instrumental : il n'y a que les instruments à suivre.
+      follow: session.hasVoice ? 'voice' : 'instruments',
+      ...saved,
+      rhythm: { ...DEFAULTS.rhythm, ...saved.rhythm },
+      view: { ...DEFAULTS.view, ...saved.view },
+    });
+    this.score.set(null);
+    this.engraving.set({ xml: '', passes: {} });
+    this.select(null);
+    await this.load();
+    this.dirty.set(session.dirty);
+    this.phase.set('editor');
   }
 
   cancel(): void {
@@ -276,6 +324,21 @@ export class Store {
       if (!leave) {
         return false;
       }
+    }
+    const interrupted = this.interrupted();
+    if (interrupted !== null) {
+      const drop = await this.ask({
+        title: `Renoncer à « ${interrupted || 'Sans titre'} » ?`,
+        text: 'Ce travail n’a pas été enregistré. Ouvrir autre chose l’efface définitivement.',
+        accept: 'Renoncer',
+      });
+      if (!drop) {
+        return false;
+      }
+      await this.discard();
+    }
+    if (this.session()) {
+      await this.backend.leave();
     }
     this.player.reset();
     this.session.set(null);

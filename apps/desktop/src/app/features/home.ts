@@ -13,6 +13,17 @@ import { clock } from '../core/timing';
         <p>La mélodie chantée d’un morceau, écrite pour votre instrument.</p>
       </header>
 
+      @if (store.interrupted() !== null) {
+        <section class="interrupted" aria-labelledby="interrupted">
+          <h2 id="interrupted">Reprendre « {{ store.interrupted() || 'Sans titre' }} » ?</h2>
+          <p>Chantepart s’est arrêté avant l’enregistrement. L’analyse et vos corrections sont intactes.</p>
+          <div class="actions">
+            <button type="button" class="j6n-btn" (click)="store.recover()">Reprendre</button>
+            <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.discard()">Y renoncer</button>
+          </div>
+        </section>
+      }
+
       @if (store.recording(); as take) {
         <section aria-labelledby="take">
           <h2 id="take">Enregistrement en cours</h2>
@@ -109,6 +120,14 @@ import { clock } from '../core/timing';
     }
     .j6n-upload p {
       margin: 0;
+    }
+    .interrupted {
+      padding: var(--j6n-space-4) var(--j6n-space-5);
+      border-radius: var(--j6n-radius-lg);
+      background: var(--j6n-accent-soft);
+    }
+    .interrupted h2 {
+      margin-top: 0;
     }
     .choices {
       display: grid;
