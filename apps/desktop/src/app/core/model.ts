@@ -267,8 +267,8 @@ export interface Progress {
   ratio: number;
 }
 
-export type ExportFormat = 'pdfA4' | 'pdfA5' | 'pdfLyre' | 'musicXml' | 'midi' | 'wav';
-export type Paper = 'A4' | 'A5' | 'Lyre';
+export type ExportFormat = 'pdfA4' | 'pdfLetter' | 'pdfA5' | 'pdfLyre' | 'musicXml' | 'midi' | 'wav';
+export type Paper = 'A4' | 'Letter' | 'A5' | 'Lyre';
 export type Track = 'mix' | 'voice' | 'backing';
 
 /** Durée d'un temps : une noire, ou une noire pointée. */

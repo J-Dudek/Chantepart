@@ -35,7 +35,7 @@ const FIGURE_KEYS: Readonly<Record<string, NoteType>> = {
   '2': '32nd',
 };
 
-const PAPERS: readonly Paper[] = ['A4', 'A5', 'Lyre'];
+const PAPERS: readonly Paper[] = ['A4', 'Letter', 'A5', 'Lyre'];
 
 const range = (from: number, to: number, step = 1): number[] =>
   Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => +(from + i * step).toFixed(1));

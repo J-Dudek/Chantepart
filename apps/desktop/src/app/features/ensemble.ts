@@ -97,7 +97,7 @@ export class Ensemble {
   protected readonly i18n = inject(I18n);
   protected readonly t = this.i18n.t;
   protected readonly levels = LEVELS;
-  protected readonly papers: readonly Paper[] = ['Lyre', 'A5', 'A4'];
+  protected readonly papers: readonly Paper[] = ['Lyre', 'A5', 'A4', 'Letter'];
   protected readonly level = signal<Level>(this.store.settings().level);
   protected readonly paper = signal<Paper>('Lyre');
   protected readonly chosen = signal<ReadonlySet<string>>(

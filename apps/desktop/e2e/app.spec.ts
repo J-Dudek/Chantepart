@@ -226,17 +226,22 @@ test('suit les instruments à la place de la voix', async ({ page }) => {
   await expect(page.getByLabel('Passages parlés')).toBeHidden();
 });
 
-test('exporte des pages gravées au bon format', async ({ page }) => {
-  await openSong(page);
-  await page.getByRole('button', { name: 'Exporter' }).click();
-  await page.getByRole('button', { name: 'PDF, page A5' }).click();
-  await expect(page.getByRole('status')).toContainText('est prêt');
-  const [call] = await calls(page, 'export_score');
-  expect(call!.args['format']).toBe('pdfA5');
-  const pages = call!.args['pages'] as string[];
-  expect(pages).toHaveLength(1);
-  expect(pages[0]).toContain('viewBox="0 0 1480 2100"');
-});
+for (const [name, format, size] of [
+  ['PDF, page A5', 'pdfA5', '1480 2100'],
+  ['PDF, page Letter (États-Unis)', 'pdfLetter', '2159 2794'],
+] as const) {
+  test(`exporte des pages gravées au bon format : ${format}`, async ({ page }) => {
+    await openSong(page);
+    await page.getByRole('button', { name: 'Exporter' }).click();
+    await page.getByRole('button', { name }).click();
+    await expect(page.getByRole('status')).toContainText('est prêt');
+    const [call] = await calls(page, 'export_score');
+    expect(call!.args['format']).toBe(format);
+    const pages = call!.args['pages'] as string[];
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain(`viewBox="0 0 ${size}"`);
+  });
+}
 
 test('enregistre, et prévient avant de quitter sans enregistrer', async ({ page }) => {
   await openSong(page);

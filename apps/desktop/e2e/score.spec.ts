@@ -164,6 +164,8 @@ test('met en page et exporte en PDF', async ({ page }) => {
   // Trois mesures de silence n'en font qu'une.
   await expect(sheets.locator('g.multiRest')).toHaveCount(1);
   await expect(page.locator('.tools [role=status]')).toHaveText('1 page, portées de 9 mm');
+  await page.getByLabel('Papier').selectOption('Letter');
+  await expect(sheets).toHaveAttribute('viewBox', '0 0 2159 2794');
   await page.getByLabel('Papier').selectOption('Lyre');
   await expect(sheets).toHaveAttribute('viewBox', '0 0 2100 1480');
   await page.getByLabel('Mesures par ligne').selectOption('2');

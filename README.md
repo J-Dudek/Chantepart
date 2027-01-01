@@ -1,5 +1,7 @@
 # Chantepart
 
+[English](README.en.md)
+
 Un morceau ou une partition imprimée, écrits pour votre instrument et votre niveau.
 
 - **Depuis un morceau**, Chantepart isole la voix et écrit la mélodie, en trois niveaux de difficulté.
@@ -9,14 +11,12 @@ Un morceau ou une partition imprimée, écrits pour votre instrument et votre ni
 Application de bureau portable pour Windows et Linux, en français et en anglais. Tout se passe sur
 l'ordinateur : ni morceau ni partition ne sont envoyés sur Internet.
 
-*Chantepart turns a song or a printed score into sheet music for your instrument and your level. The app is
-available in English and French: it follows your system's language, and a menu lets you switch at any time.*
-
 ## Depuis un morceau
 
 - **Entrée** : MP3, WAV, FLAC, OGG, M4A ou AIFF, 15 minutes au plus, ou un chant pris au micro.
 - **28 instruments** : clarinettes, flûtes, hautbois, basson, saxophones, trompettes, cornet, bugle, cors,
-  trombones, euphoniums, tubas et contrebasses, violon, alto, violoncelle. La transposition, la clé et la tessiture sont gérées.
+  trombones, euphoniums, tubas et contrebasses, violon, alto, violoncelle. La transposition, la clé et la
+  tessiture sont gérées.
 - **3 niveaux**
 
   | | Débutant | Intermédiaire | Expert |
@@ -36,9 +36,9 @@ available in English and French: it follows your system's language, and a menu l
 - **Écoute** : la partition jouée par de vrais sons d'instruments (à vitesse réduite si besoin), seule ou sur
   l'accompagnement du morceau débarrassé de la voix ; ou bien la voix isolée, ou le morceau.
   La sélection peut tourner en boucle, pour travailler un passage.
-- **Export** : PDF A4, A5 ou carton de lyre (A5 couché, en gros), MusicXML (MuseScore, Finale, Sibelius…), MIDI
-  et WAV. « Plusieurs pupitres » écrit d'un coup un PDF par instrument, tous dans la même tonalité ; chacun
-  reçoit la même mélodie, ce n'est pas une harmonisation.
+- **Export** : PDF A4, Letter (États-Unis), A5 ou carton de lyre (A5 couché, en gros), MusicXML (MuseScore,
+  Finale, Sibelius…), MIDI et WAV. « Plusieurs pupitres » écrit d'un coup un PDF par instrument, tous
+  dans la même tonalité ; chacun reçoit la même mélodie, ce n'est pas une harmonisation.
 - **Projet** : le fichier `.chantepart` garde l'analyse, les corrections et le son (environ 2 Mo par minute). Le
   partager revient donc à partager le morceau.
 
@@ -77,14 +77,13 @@ seule n'en donne pas.
 - **Transposition** vers les 28 instruments, et **simplification** de la mélodie selon les trois niveaux. Chaque
   version s'ajoute à côté de l'original, qui ne change pas.
 - **Écoute** avec le son de l'instrument, reprises, nuances et points d'orgue compris.
-- **Mise en page** en A4, A5 ou pour lyre : taille des portées, espace entre les lignes, mesures par ligne, ou
-  tout sur une seule page.
+- **Mise en page** en A4, Letter, A5 ou pour lyre : taille des portées, espace entre les lignes, mesures par
+  ligne, ou tout sur une seule page.
 - **Export** en PDF, MusicXML, MIDI et WAV, partie par partie ou toutes d'un coup.
 
 Sur nos pages d'essai, environ 98 notes sur 100 sont exactes avec un scan net et 94 avec une photo ordinaire.
 Avec une photo floue, très penchée ou d'une page gondolée, on peut tomber à 65 : mieux vaut alors la reprendre,
-bien à plat et bien éclairée. Les
-partitions manuscrites et les tablatures ne sont pas prises en charge.
+bien à plat et bien éclairée. Les partitions manuscrites et les tablatures ne sont pas prises en charge.
 
 Le moteur de lecture (116 Mo) est téléchargé à la première partition. Il demande un ordinateur 64 bits à
 processeur Intel ou AMD. Comptez une demi-minute par page.
@@ -178,8 +177,9 @@ Pour une partition imprimée :
 
 Copiez un fichier de `crates/chantepart-core/instruments`, adaptez-le et déclarez-le dans
 `src/instrument.rs`. `transposition` est le nombre de demi-tons entre le son réel et la note écrite (2 pour
-une clarinette si♭). `name` et `family` se donnent en français et en anglais. `sound.bank` désigne une banque de `crates/chantepart-core/sons`
-et `sound.shift` le décalage de registre. Les tests vérifient la cohérence du profil.
+une clarinette si♭). `name` et `family` se donnent en français et en anglais. `sound.bank` désigne une banque
+de `crates/chantepart-core/sons` et `sound.shift` le décalage de registre. Les tests vérifient la cohérence du
+profil.
 
 Les banques sont préparées par `scripts/sons.py` à partir d'enregistrements libres.
 

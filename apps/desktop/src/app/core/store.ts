@@ -714,7 +714,12 @@ export class Store {
     }
     await this.quietly(async () => {
       const { view } = this.settings();
-      const papers: Partial<Record<ExportFormat, Paper>> = { pdfA4: 'A4', pdfA5: 'A5', pdfLyre: 'Lyre' };
+      const papers: Partial<Record<ExportFormat, Paper>> = {
+        pdfA4: 'A4',
+        pdfLetter: 'Letter',
+        pdfA5: 'A5',
+        pdfLyre: 'Lyre',
+      };
       const paper = papers[format];
       const pages = paper
         ? await this.engraver.paper((await this.backend.engrave(score, view)).xml, paper)

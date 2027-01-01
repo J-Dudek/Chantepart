@@ -1,5 +1,7 @@
 # Composants tiers
 
+[English](THIRD-PARTY-LICENSES.md)
+
 ## Modèles d'analyse
 
 Ils ne sont pas inclus dans Chantepart : l'application les télécharge chez leurs auteurs.

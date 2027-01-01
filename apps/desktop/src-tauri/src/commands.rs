@@ -690,6 +690,7 @@ pub async fn save_project(
 #[serde(rename_all = "camelCase")]
 pub enum Format {
     PdfA4,
+    PdfLetter,
     PdfA5,
     PdfLyre,
     MusicXml,
@@ -707,7 +708,9 @@ pub async fn export_score(
     pages: Vec<String>,
 ) -> Answer<Option<String>> {
     let (label, extension) = match format {
-        Format::PdfA4 | Format::PdfA5 | Format::PdfLyre => (Text::raw("PDF"), "pdf"),
+        Format::PdfA4 | Format::PdfLetter | Format::PdfA5 | Format::PdfLyre => {
+            (Text::raw("PDF"), "pdf")
+        }
         Format::MusicXml => (Text::raw("MusicXML"), "musicxml"),
         Format::Midi => (Text::raw("MIDI"), "mid"),
         Format::Wav => (text!("Son", "Audio"), "wav"),
@@ -721,6 +724,7 @@ pub async fn export_score(
     blocking(move || {
         let data = match format {
             Format::PdfA4 => pdf::export(&pages, Paper::A4, &score.title),
+            Format::PdfLetter => pdf::export(&pages, Paper::Letter, &score.title),
             Format::PdfA5 => pdf::export(&pages, Paper::A5, &score.title),
             Format::PdfLyre => pdf::export(&pages, Paper::Lyre, &score.title),
             Format::MusicXml => musicxml::export(&score, &view, lang).map(|e| e.xml.into_bytes()),
@@ -892,7 +896,15 @@ mod tests {
 
     #[test]
     fn formats_et_pistes_lisibles_par_l_interface() {
-        for f in ["pdfA4", "pdfA5", "pdfLyre", "wav", "musicXml", "midi"] {
+        for f in [
+            "pdfA4",
+            "pdfLetter",
+            "pdfA5",
+            "pdfLyre",
+            "wav",
+            "musicXml",
+            "midi",
+        ] {
             serde_json::from_str::<Format>(&format!("\"{f}\"")).unwrap();
         }
         for t in ["mix", "voice", "backing"] {

@@ -16,6 +16,8 @@ const MAX_SVG: usize = 20 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Paper {
     A4,
+    /// Format courant en Amérique du Nord : 8,5 × 11 pouces.
+    Letter,
     A5,
     /// Carton de lyre : A5 couché, en gros caractères.
     Lyre,
@@ -25,6 +27,7 @@ impl Paper {
     fn size(self) -> (f32, f32) {
         match self {
             Self::A4 => (595.28, 841.89),
+            Self::Letter => (612.0, 792.0),
             Self::A5 => (419.53, 595.28),
             Self::Lyre => (595.28, 419.53),
         }
@@ -239,6 +242,18 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF-"));
         let text = String::from_utf8_lossy(&pdf);
         assert!(text.contains("/Count 3"));
+    }
+
+    #[test]
+    fn page_a_la_taille_du_papier() {
+        let size = |paper| {
+            let pdf = export(&[PAGE.into()], paper, "").unwrap();
+            let text = String::from_utf8_lossy(&pdf);
+            let start = text.find("/MediaBox [").unwrap() + 11;
+            text[start..].split(']').next().unwrap().to_owned()
+        };
+        assert_eq!(size(Paper::A4), "0 0 595.28 841.89");
+        assert_eq!(size(Paper::Letter), "0 0 612 792");
     }
 
     #[test]

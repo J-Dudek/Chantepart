@@ -36,6 +36,7 @@ interface Page {
 /** Pages en dixièmes de millimètre. */
 const PAGES: Record<Paper, Page> = {
   A4: { width: 2100, height: 2970, smallest: 6.2, largest: 7.6 },
+  Letter: { width: 2159, height: 2794, smallest: 6.2, largest: 7.6 },
   A5: { width: 1480, height: 2100, smallest: 6, largest: 9 },
   // Sur une lyre, la partition se lit à bout de bras.
   Lyre: { width: 2100, height: 1480, smallest: 6.4, largest: 9.6 },

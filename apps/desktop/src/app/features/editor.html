@@ -43,6 +43,9 @@
   </button>
   <div #menu id="export" class="j6n-dropdown__menu" popover>
     <button type="button" class="j6n-dropdown__item" (click)="export('pdfA4')">{{ t().song.pdfA4 }}</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdfLetter')">
+      {{ t().song.pdfLetter }}
+    </button>
     <button type="button" class="j6n-dropdown__item" (click)="export('pdfA5')">{{ t().song.pdfA5 }}</button>
     <button type="button" class="j6n-dropdown__item" (click)="export('pdfLyre')">
       {{ t().song.pdfLyre }}

@@ -8,6 +8,7 @@ import { Fitted, Heading, Layout, decorate, fit } from './sheet/layout';
 /** Page gravée, en dixièmes de millimètre. */
 const PAGES: Record<Paper, { width: number; height: number; top: number; side: number }> = {
   A4: { width: 2100, height: 2970, top: 120, side: 120 },
+  Letter: { width: 2159, height: 2794, top: 120, side: 120 },
   A5: { width: 1480, height: 2100, top: 70, side: 60 },
   // Gravée sur une page plus petite puis agrandie : les notes se lisent à bout de bras.
   Lyre: { width: 1700, height: 1198, top: 45, side: 45 },
