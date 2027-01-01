@@ -1,83 +1,94 @@
+# Trois temps, décidés par .github/plan.sh :
+# - une branche : tests rapides de ce qui a changé ;
+# - une demande de fusion : tout, jusqu'à l'essai des paquets ;
+# - la fusion dans main : paquets, essais et publication d'une version, sans refaire les tests si ce
+#   contenu exact vient de les passer.
 name: CI
 
 on:
   push:
-    branches: [main, init]
-    tags: ['v*']
+    branches: ['**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      niveau:
+        description: Publier une version
+        type: choice
+        options: [corrective, mineure, majeure]
   schedule:
-    # Nouvelles failles publiées dans les dépendances.
-    - cron: '17 5 * * 1'
+    # Nouvelles failles publiées dans les dépendances ; garde aussi les caches de main à jour.
+    - cron: '17 5 * * 1,4'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' }}
+  # Sur main, une publication commencée va au bout ; la fusion suivante attend son tour.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
+  # Sans informations de débogage, les caches sont bien plus légers.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  etiquette:
-    name: Version à publier
-    if: startsWith(github.ref, 'refs/tags/v')
+  plan:
+    name: Plan
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      moteur: ${{ steps.plan.outputs.moteur }}
+      interface: ${{ steps.plan.outputs.interface }}
+      chaine: ${{ steps.plan.outputs.chaine }}
+      windows: ${{ steps.plan.outputs.windows }}
+      paquets: ${{ steps.plan.outputs.paquets }}
+      version: ${{ steps.plan.outputs.version }}
+      arbre: ${{ steps.plan.outputs.arbre }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: L'étiquette est celle du programme, et la clé de signature est là
+          fetch-depth: 0
+      - run: ./scripts/essai-version.sh
+      - id: plan
         env:
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          EVENEMENT: ${{ github.event_name }}
+          BROUILLON: ${{ github.event.pull_request.draft }}
+          NIVEAU: ${{ inputs.niveau }}
           CLE_PUBLIQUE: ${{ vars.CHANTEPART_CLE_PUBLIQUE }}
           CLE_PRIVEE: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          [ "$TAG" = "v$version" ] || { echo "::error::L'étiquette $TAG ne correspond pas à la version $version de Cargo.toml."; exit 1; }
-          [ -n "$CLE_PUBLIQUE" ] || { echo "::error::Il manque la variable CHANTEPART_CLE_PUBLIQUE."; exit 1; }
-          [ "$CLE_PRIVEE" = true ] || { echo "::error::Il manque le secret TAURI_SIGNING_PRIVATE_KEY."; exit 1; }
+        run: ./.github/plan.sh
 
   moteur:
     name: Moteur (Rust)
+    needs: plan
+    if: needs.plan.outputs.moteur == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo fmt --check
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - name: Bibliothèques système
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev
       - run: ./scripts/onnxruntime.sh linux
       - name: Interface factice (la vraie est vérifiée à part)
         run: mkdir -p apps/desktop/dist/desktop/browser && touch apps/desktop/dist/desktop/browser/index.html
-      - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - name: Chaîne complète avec les vrais modèles
-        env:
-          CHANTEPART_MODELS: ${{ runner.temp }}/modeles
-          ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/libonnxruntime.so
-        run: |
-          cargo run --release --locked -p chantepart-cli -- install
-          cargo test --release --locked -p chantepart-core --test chaine -- --ignored
-      - name: Lecture d'une partition avec le vrai moteur
-        env:
-          CHANTEPART_LECTURE: ${{ runner.temp }}/lecture
-        run: cargo test --release --locked -p chantepart-sheets --test lecture -- --ignored
-      - name: Plus ancienne version de Rust acceptée
-        run: |
-          version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
-          rustup toolchain install "$version" --profile minimal
-          # Une vraie construction, édition de liens comprise.
-          cargo "+$version" build --workspace --all-targets --locked
-      - name: Failles connues, licences et provenance des dépendances
-        run: cargo install cargo-deny --version 0.22.3 --locked && cargo deny --locked check
 
   interface:
     name: Interface (Angular)
+    needs: plan
+    if: needs.plan.outputs.interface == 'true'
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -92,27 +103,200 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
-      - run: npm audit --audit-level=low
       - run: npm run format:check
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      - name: Parcours dans le navigateur déjà présent sur la machine
+        run: CHROME_PATH="$(command -v google-chrome)" npm run e2e -- --workers=4
 
-  paquets:
-    name: Paquets (${{ matrix.nom }})
-    needs: [etiquette, moteur, interface]
-    # L'étiquette n'est contrôlée que pour une publication.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && github.event_name != 'schedule' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # La plus ancienne version visée : l'AppImage ne marche que sur celles-ci et les suivantes.
-          - { nom: linux, os: ubuntu-22.04 }
-          - { nom: windows, os: windows-2025 }
-    runs-on: ${{ matrix.os }}
+  dependances:
+    name: Dépendances
+    needs: plan
+    if: needs.plan.outputs.moteur == 'true' || needs.plan.outputs.interface == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_DENY: 0.22.3
+      EMPREINTE: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Failles connues, licences et provenance (Rust)
+        run: |
+          name="cargo-deny-$CARGO_DENY-x86_64-unknown-linux-musl"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/deny.tgz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY/$name.tar.gz"
+          echo "$EMPREINTE  $RUNNER_TEMP/deny.tgz" | sha256sum --check --quiet
+          tar -xzf "$RUNNER_TEMP/deny.tgz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/cargo-deny" --locked check
+      - name: Failles connues (npm)
+        run: npm audit --package-lock-only --audit-level=low
+        working-directory: apps/desktop
+
+  chaine:
+    name: Chaîne complète
+    needs: plan
+    if: needs.plan.outputs.chaine == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      # Des essais, pas des paquets : compiler vite compte plus que quelques pour cent de vitesse.
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - run: ./scripts/onnxruntime.sh linux
+      - name: Du morceau à la partition, avec les vrais modèles
+        env:
+          CHANTEPART_MODELS: ${{ runner.temp }}/modeles
+          ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/libonnxruntime.so
+        run: |
+          cargo run --release --locked -p chantepart-cli -- install
+          cargo test --release --locked -p chantepart-core --test chaine -- --ignored
+      - name: Du papier à la partition, avec le vrai moteur de lecture
+        env:
+          CHANTEPART_LECTURE: ${{ runner.temp }}/lecture
+        run: cargo test --release --locked -p chantepart-sheets --test lecture -- --ignored
+
+  rust-minimum:
+    name: Plus ancienne version de Rust acceptée
+    needs: plan
+    if: needs.plan.outputs.chaine == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version de Rust
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
+          rustup toolchain install "$version" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$version" >>"$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - name: Bibliothèques système
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev
+      - run: ./scripts/onnxruntime.sh linux
+      - name: Interface factice (la vraie est vérifiée à part)
+        run: mkdir -p apps/desktop/dist/desktop/browser && touch apps/desktop/dist/desktop/browser/index.html
+      # Une vraie construction, édition de liens comprise.
+      - run: cargo build --workspace --all-targets --locked
+
+  windows:
+    name: Application sous Windows
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Des essais, pas des paquets : compiler vite compte plus que quelques pour cent de vitesse.
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      CHANTEPART_ECHANTILLON: ${{ github.workspace }}/chanson.wav
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: ./scripts/onnxruntime.sh windows
+      - run: npm ci
+        working-directory: apps/desktop
+      - name: Application pilotable
+        working-directory: apps/desktop
+        run: npx tauri build --no-bundle --features pilotage
+      - name: Moteur et chaîne complète
+        env:
+          CHANTEPART_MODELS: ${{ runner.temp }}/modeles
+          ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/onnxruntime.dll
+          CHANTEPART_LECTURE: ${{ runner.temp }}/lecture
+        run: |
+          cargo run --release --locked -p chantepart-cli -- install
+          cargo test --release --locked --workspace -- --include-ignored
+      - name: Du son et du papier à la partition, dans l'application
+        run: |
+          # Rangée comme la version portable.
+          mkdir -p essai/lib essai/donnees-chantepart
+          cp target/release/chantepart.exe essai/Chantepart.exe
+          cp apps/desktop/src-tauri/lib/onnxruntime.dll essai/lib/
+          touch essai/portable.txt
+          mv "$RUNNER_TEMP/modeles" essai/donnees-chantepart/modeles
+          cd apps/desktop
+          node e2e/windows.mjs ../../essai/Chantepart.exe ../../chanson.wav ../../capture-morceau.png
+          # Le morceau n'a pas été enregistré : l'application proposerait de le reprendre.
+          sleep 5 && rm -rf ../../essai/donnees-chantepart/reprise
+          node e2e/windows.mjs ../../essai/Chantepart.exe ../../crates/chantepart-sheets/tests/partition.png ../../capture-partition.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: capture-windows
+          path: capture-*.png
+          if-no-files-found: ignore
+
+  paquets-linux:
+    name: Paquets (linux)
+    needs: plan
+    if: needs.plan.outputs.paquets == 'true'
+    # La plus ancienne version visée : l'AppImage ne marche que sur celle-ci et les suivantes.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          # Du C compilé sur un système plus récent ne se lie pas sur un plus ancien.
+          key: ubuntu-22.04
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Bibliothèques système
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-alsa rpm
+      - run: ./scripts/onnxruntime.sh linux
+      - run: npm ci
+        working-directory: apps/desktop
+      - name: Numéro de la version
+        if: needs.plan.outputs.version != ''
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: ./scripts/version.sh ecrire "$VERSION"
+      - run: ./scripts/paquets.sh linux
+        env:
+          CHANTEPART_CLE_PUBLIQUE: ${{ vars.CHANTEPART_CLE_PUBLIQUE }}
+      - name: Une version plus ancienne, pour essayer la mise à jour
+        run: ./scripts/essai-maj.sh linux
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chantepart-linux
+          path: paquets/*
+          # Déjà compressés.
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: essai-maj
+          path: essai-maj/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  paquets-windows:
+    name: Paquets (windows)
+    needs: plan
+    if: needs.plan.outputs.paquets == 'true'
+    runs-on: windows-2025
     defaults:
       run:
         shell: bash
@@ -122,76 +306,48 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
-        with:
-          # Du C compilé sur un système plus récent ne se lie pas sur un plus ancien.
-          key: ${{ matrix.os }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Bibliothèques système
-        if: matrix.nom == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-alsa rpm
-      - run: ./scripts/onnxruntime.sh ${{ matrix.nom }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: ./scripts/onnxruntime.sh windows
       - run: npm ci
         working-directory: apps/desktop
-      - run: ./scripts/paquets.sh ${{ matrix.nom }}
+      - name: Numéro de la version
+        if: needs.plan.outputs.version != ''
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: ./scripts/version.sh ecrire "$VERSION"
+      - run: ./scripts/paquets.sh windows
         env:
           CHANTEPART_CLE_PUBLIQUE: ${{ vars.CHANTEPART_CLE_PUBLIQUE }}
-      - name: Une version plus ancienne, pour essayer la mise à jour
-        run: ./scripts/essai-maj.sh ${{ matrix.nom }}
-      - name: Moteur et chaîne complète sous Windows
-        if: matrix.nom == 'windows'
-        env:
-          CHANTEPART_MODELS: ${{ runner.temp }}/modeles
-          ORT_DYLIB_PATH: ${{ github.workspace }}/apps/desktop/src-tauri/lib/onnxruntime.dll
-          CHANTEPART_ECHANTILLON: ${{ runner.temp }}/chanson.wav
-          CHANTEPART_LECTURE: ${{ runner.temp }}/lecture
-        run: |
-          cargo run --release --locked -p chantepart-cli -- install
-          cargo test --release --locked --workspace -- --include-ignored
-      - name: Installation, mise à jour et désinstallation
-        if: matrix.nom == 'windows'
-        working-directory: apps/desktop
-        run: node e2e/installation.mjs ../../essai-maj/ancienne-setup.exe ../../essai-maj/suivante ../../capture-mise-a-jour.png
-      - name: Essai de la version portable, du son et du papier à la partition
-        if: matrix.nom == 'windows'
+      - name: La version portable démarre et reste ouverte
         run: |
           7z x -bso0 paquets/*-portable.zip -oessai
-          mkdir -p essai/Chantepart/donnees-chantepart
-          cp -r "$RUNNER_TEMP/modeles" essai/Chantepart/donnees-chantepart/modeles
-          # La version distribuée démarre et reste ouverte.
           essai/Chantepart/Chantepart.exe & app=$!
           sleep 15 && kill -0 $app && kill $app
-          # La même, pilotable, va jusqu'à la partition.
-          cd apps/desktop && npx tauri build --no-bundle --features pilotage
-          cp ../../target/release/chantepart.exe ../../essai/Chantepart/Chantepart.exe
-          node e2e/windows.mjs ../../essai/Chantepart/Chantepart.exe "$RUNNER_TEMP/chanson.wav" ../../capture-morceau.png
-          # Le morceau n'a pas été enregistré : l'application proposerait de le reprendre.
-          sleep 5 && rm -rf ../../essai/Chantepart/donnees-chantepart/reprise
-          node e2e/windows.mjs ../../essai/Chantepart/Chantepart.exe ../../crates/chantepart-sheets/tests/partition.png ../../capture-partition.png
+      - name: Une version plus ancienne, pour essayer la mise à jour
+        run: ./scripts/essai-maj.sh windows
+      - name: Installation, mise à jour et désinstallation
+        working-directory: apps/desktop
+        run: node e2e/installation.mjs ../../essai-maj/ancienne-setup.exe ../../essai-maj/suivante ../../capture-mise-a-jour.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.nom == 'windows'
+        if: always()
         with:
-          name: capture-windows
+          name: capture-installation
           path: capture-*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: chantepart-${{ matrix.nom }}
+          name: chantepart-windows
           path: paquets/*
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.nom == 'linux'
-        with:
-          name: essai-maj
-          path: essai-maj/
-          retention-days: 1
+          compression-level: 0
           if-no-files-found: error
 
   essai-linux:
     name: Essai (${{ matrix.image }})
-    needs: paquets
-    if: ${{ !cancelled() && needs.paquets.result == 'success' }}
+    needs: paquets-linux
     strategy:
       fail-fast: false
       matrix:
@@ -235,10 +391,32 @@ jobs:
           path: essai.png
           if-no-files-found: ignore
 
+  # À exiger avant une fusion. Retient le contenu vérifié, pour que main ne refasse pas les tests.
+  bilan:
+    name: Prête à fusionner
+    needs: [plan, moteur, interface, dependances, chaine, rust-minimum, windows, paquets-linux, paquets-windows, essai-linux]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Toutes les vérifications ont réussi
+        env:
+          RESULTATS: ${{ join(needs.*.result, ' ') }}
+          ARBRE: ${{ needs.plan.outputs.arbre }}
+        run: |
+          case "$RESULTATS" in *failure* | *cancelled*) echo "::error::$RESULTATS"; exit 1 ;; esac
+          echo "$ARBRE" >arbre.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !github.event.pull_request.draft }}
+        with:
+          name: verifie-${{ needs.plan.outputs.arbre }}
+          path: arbre.txt
+          overwrite: true
+          retention-days: 30
+
   publication:
     name: Publication
-    needs: [etiquette, paquets, essai-linux]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [plan, moteur, interface, dependances, chaine, rust-minimum, windows, paquets-linux, paquets-windows, essai-linux]
+    if: always() && needs.plan.outputs.version != '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -249,6 +427,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Numéro de la version
+        if: needs.plan.outputs.version != ''
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: ./scripts/version.sh ecrire "$VERSION"
       - run: sudo apt-get update && sudo apt-get install -y minisign
       - run: npm ci
         working-directory: apps/desktop
@@ -263,12 +446,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           CHANTEPART_CLE_PUBLIQUE: ${{ vars.CHANTEPART_CLE_PUBLIQUE }}
-        run: ./scripts/signer.sh paquets "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: ./scripts/signer.sh paquets "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+      # Crée aussi l'étiquette, sur le commit de main qui vient d'être essayé.
       - name: Empreintes et publication
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
         run: |
           cd paquets
-          sha256sum * > SHA256SUMS.txt
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Chantepart $TAG" --generate-notes *
+          sha256sum -- * >SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Chantepart $TAG" --generate-notes -- *

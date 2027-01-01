@@ -68,15 +68,30 @@ Every text is written in both languages. Those of the interface are in `apps/des
 sets their shape, and `en.ts` only compiles if it has them all. Those of the engine go through
 `text!("en français", "in English")`; the interface shows one or the other.
 
+## The CI
+
+- **A branch**: quick tests of what changed, engine or interface. Nothing for documentation alone.
+- **A pull request**: everything, from the real models to installing the packages on Windows and Linux. A draft only gets
+  the quick tests.
+- **Merging into `main`**: packages, trials, release. Tests only run again if `main` has moved since the pull request.
+
 ## Publishing a version
 
-This section is only for the maintainers of the repository.
+Merging into `main` publishes a version: the CI picks the number, builds the packages, tries them (installation, update,
+removal), signs them and publishes them. Installed apps then offer that version.
 
-1. Change `version` in `Cargo.toml`, run `cargo check` and commit.
-2. Push the tag with the same number: `git tag v1.2.3 && git push origin v1.2.3`.
+The number is chosen in the title of the pull request or in a commit message. The marks are in French:
 
-The CI builds the packages, tries them (installation, update, removal), signs them and publishes them. Installed apps
-then offer that version.
+| Mark | Next version, after 0.1.4 |
+|---|---|
+| none | 0.1.5, for a fix |
+| `[mineure]` (minor) | 0.2.0, for a new feature |
+| `[majeure]` (major) | 1.0.0 |
+| `[sans version]` (no release) | nothing is published; these changes go out with the next version |
+
+A change that only touches the documentation or the CI publishes nothing. The last published number is the one of the last
+tag; the one in `Cargo.toml` does not need to change. To publish without merging, run the "CI" workflow by hand from
+`main`, in the Actions tab.
 
 The first time, you need to create the key that signs updates. Keep a copy in a safe place: without it, the apps
 already installed would refuse any new version.

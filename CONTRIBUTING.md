@@ -69,15 +69,31 @@ Un texte s'écrit toujours dans les deux langues. Ceux de l'interface sont dans
 `apps/desktop/src/app/core/i18n` : `fr.ts` donne leur forme, et `en.ts` ne compile que s'il les a tous. Ceux du
 moteur passent par `text!("en français", "in English")` ; l'interface affiche l'un ou l'autre.
 
+## La CI
+
+- **Une branche** : tests rapides de ce qui a changé, moteur ou interface. Rien pour la documentation seule.
+- **Une demande de fusion** : tout, des vrais modèles à l'installation des paquets sous Windows et Linux. En brouillon,
+  elle s'en tient aux tests rapides.
+- **La fusion dans `main`** : paquets, essais, publication. Les tests ne sont refaits que si `main` a avancé depuis la
+  demande de fusion.
+
 ## Publier une version
 
-Cette partie ne concerne que les mainteneurs du dépôt.
+Fusionner dans `main` publie une version : la CI choisit le numéro, construit les paquets, les essaie (installation, mise
+à jour, désinstallation), les signe et les publie. Les applications installées proposent alors cette version.
 
-1. Changez `version` dans `Cargo.toml`, lancez `cargo check` et validez.
-2. Poussez l'étiquette du même numéro : `git tag v1.2.3 && git push origin v1.2.3`.
+Le numéro se choisit dans le titre de la demande de fusion ou dans un message de commit :
 
-La CI construit les paquets, les essaie (installation, mise à jour, désinstallation), les signe et les publie. Les
-applications installées proposent alors cette version.
+| Mention | Version suivante, après 0.1.4 |
+|---|---|
+| aucune | 0.1.5, pour une correction |
+| `[mineure]` | 0.2.0, pour une nouveauté |
+| `[majeure]` | 1.0.0 |
+| `[sans version]` | rien n'est publié ; ces changements partiront avec la version suivante |
+
+Un changement qui ne touche que la documentation ou la CI ne publie rien. Le dernier numéro publié est celui de la
+dernière étiquette ; celui de `Cargo.toml` n'a pas à être changé. Pour publier sans fusion, lancez le workflow « CI » à la
+main depuis `main`, dans l'onglet Actions.
 
 La première fois, il faut créer la clé qui signe les mises à jour. Gardez-en une copie en lieu sûr : sans elle, les
 applications déjà installées refuseraient toute nouvelle version.
