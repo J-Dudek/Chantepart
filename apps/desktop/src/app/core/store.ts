@@ -1,7 +1,6 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Backend } from './backend';
 import {
-  Bootstrap,
   Engraving,
   ExportFormat,
   Instrument,
@@ -27,7 +26,7 @@ import { Desk } from './sheet/desk';
 
 export type Phase = 'loading' | 'setup' | 'home' | 'working' | 'editor' | 'sheet';
 
-export const DEFAULTS: Settings = {
+const DEFAULTS: Settings = {
   instrument: 'clarinette-sib',
   level: 'beginner',
   keepKey: false,
@@ -149,7 +148,7 @@ export class Store {
 
   async start(): Promise<void> {
     try {
-      const boot: Bootstrap = await this.backend.bootstrap();
+      const boot = await this.backend.bootstrap();
       this.version.set(boot.version);
       this.instruments.set(boot.instruments);
       this.missing.set(boot.missing);

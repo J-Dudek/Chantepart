@@ -2,7 +2,7 @@ import { Accidental, NoteType, Step } from './note-edits';
 import { NoteFacts } from './draft';
 
 /** Noms des notes en français. */
-export const STEP_NAMES: Record<Step, string> = {
+const STEP_NAMES: Record<Step, string> = {
   C: 'do',
   D: 'ré',
   E: 'mi',

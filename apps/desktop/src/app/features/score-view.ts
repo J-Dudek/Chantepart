@@ -146,7 +146,7 @@ export class ScoreView {
       const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
       parsed.setAttribute('role', 'img');
       parsed.setAttribute('aria-label', 'Partition');
-      this.sheet().nativeElement.replaceChildren(document.importNode(parsed, true));
+      this.sheet().nativeElement.replaceChildren(document.adoptNode(parsed));
       this.drawn.update((n) => n + 1);
     } catch (error) {
       this.messages.fail(error);
@@ -158,8 +158,9 @@ export class ScoreView {
   }
 
   private pieces(id: string): Element[] {
-    // Les identifiants sont faits de lettres, de chiffres et de tirets.
-    return [...this.sheet().nativeElement.querySelectorAll(`g[id="${id}"], g.note[id^="${id}-"]`)];
+    // Un projet venu d'ailleurs peut porter des identifiants quelconques.
+    const safe = CSS.escape(id);
+    return [...this.sheet().nativeElement.querySelectorAll(`g[id="${safe}"], g.note[id^="${safe}-"]`)];
   }
 
   private mark(name: string, ids: readonly string[], around?: string): void {

@@ -54,8 +54,8 @@ jobs:
           rustup toolchain install "$version" --profile minimal
           # Une vraie construction, édition de liens comprise.
           cargo "+$version" build --workspace --all-targets --locked
-      - name: Failles connues
-        run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit
+      - name: Failles connues, licences et provenance des dépendances
+        run: cargo install cargo-deny --version 0.22.3 --locked && cargo deny --locked check
 
   interface:
     name: Interface (Angular)

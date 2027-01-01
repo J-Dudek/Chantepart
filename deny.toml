@@ -1,0 +1,39 @@
+# Contrôle des dépendances Rust : failles, licences et provenance. Lancé par la CI.
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+
+[advisories]
+# Une bibliothèque sans mainteneur ne bloque que si Chantepart s'en sert directement.
+unmaintained = "workspace"
+yanked = "deny"
+
+[licenses]
+# Toutes permettent une application sous licence MIT.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "bzip2-1.0.6",
+]
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+# Les doublons viennent de bibliothèques qui n'avancent pas au même rythme.
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

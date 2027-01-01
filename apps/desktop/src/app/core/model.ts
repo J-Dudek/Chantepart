@@ -20,10 +20,10 @@ export interface Instrument {
 }
 
 /** Écriture des passages parlés ou rappés : rythme seul, silence ou intonation. */
-export type Spoken = 'melody' | 'rhythm' | 'rest';
+type Spoken = 'melody' | 'rhythm' | 'rest';
 
 /** Mélodie à écrire. */
-export type Follow = 'voice' | 'instruments';
+type Follow = 'voice' | 'instruments';
 
 export interface Note {
   id: number;
@@ -69,7 +69,7 @@ export interface RhythmOptions {
   compound: boolean | null;
 }
 
-export type Chords = 'none' | 'instrument' | 'concert';
+type Chords = 'none' | 'instrument' | 'concert';
 
 /** Ce que l'on écrit en plus des notes. */
 export interface View {

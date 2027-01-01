@@ -156,7 +156,7 @@ export class SheetScreen {
             if (!stale) {
               this.pages.set(pages);
               this.result.set(
-                `${fitted.overflow ? 'Trop long pour une seule page. ' : ''}` +
+                (fitted.overflow ? 'Trop long pour une seule page. ' : '') +
                   `${pages.length} page${pages.length > 1 ? 's' : ''}, ` +
                   `portées de ${fitted.staff.toLocaleString('fr', { maximumFractionDigits: 1 })} mm`,
               );

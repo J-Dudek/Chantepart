@@ -1,4 +1,4 @@
-import { Note, Score, beatTicks } from './model';
+import { Score, beatTicks } from './model';
 
 /** Instant d'une position de la partition, en secondes dans l'enregistrement. */
 export function seconds(score: Pick<Score, 'beats' | 'compound'>, tick: number): number {
@@ -22,7 +22,7 @@ export interface TimedNote<Id = number> {
 
 /** Instants des notes de la partition. */
 export function timeline(score: Score): TimedNote[] {
-  return score.notes.map((note: Note) => ({
+  return score.notes.map((note) => ({
     id: note.id,
     from: seconds(score, note.start),
     to: seconds(score, note.start + note.duration),

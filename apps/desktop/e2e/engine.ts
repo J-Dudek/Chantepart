@@ -1,9 +1,14 @@
 import { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Engraving, Instrument, Note, Score } from '../src/app/core/model';
 import { PAGE, SHEET } from './score';
 
-const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'fixture.json'), 'utf8'));
+const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'fixture.json'), 'utf8')) as {
+  score: Score;
+  instruments: Instrument[];
+  engraving: Engraving;
+};
 
 export interface Call {
   command: string;
@@ -52,7 +57,7 @@ export async function fakeEngine(
       let cancelled: ((reason: string) => void) | undefined;
       const score = { ...data.score, loopTicks: loop ? 192 : null };
       // Une fausse correction retient simplement toutes les notes.
-      const arrange = (o: Record<string, unknown>, patches: { notes: unknown }[]) => ({
+      const arrange = (o: Record<string, unknown>, patches: { notes: Note[] }[]) => ({
         ...score,
         instrument: o['instrument'],
         level: o['level'],
@@ -78,22 +83,20 @@ export async function fakeEngine(
       window.fire = (event, payload) =>
         listeners.get(event)?.forEach((id) => handlers.get(id)?.({ event, id, payload }));
 
-      const answers: Record<
-        string,
-        (args: {
-          options: Record<string, unknown>;
-          patches: { notes: unknown }[];
-          notes: unknown[];
-          keep: boolean;
-          part: Record<string, unknown>;
-          wish: { instrument: string; level: string | null };
-          playing: { xml: string };
-          xml: string;
-          outputs: unknown[];
-          event: string;
-          handler: number;
-        }) => unknown
-      > = {
+      interface Args {
+        options: Record<string, unknown>;
+        patches: { notes: Note[] }[];
+        notes: Note[];
+        keep: boolean;
+        part: Record<string, unknown>;
+        wish: { instrument: string; level: string | null };
+        playing: { xml: string };
+        xml: string;
+        outputs: unknown[];
+        event: string;
+        handler: number;
+      }
+      const answers: Record<string, (args: Args) => unknown> = {
         bootstrap: () => ({
           version: '0.0.0',
           instruments: data.instruments,
@@ -170,9 +173,10 @@ export async function fakeEngine(
             handlers.set(next, callback);
             return next++;
           },
-          invoke: async (command: string, args: Record<string, unknown> = {}) => {
-            window.calls.push({ command, args: JSON.parse(JSON.stringify(args)) });
-            return answers[command]?.(args);
+          // Comme le vrai, il rend toujours une promesse, même pour une erreur.
+          invoke: (command: string, args = {} as Args) => {
+            window.calls.push({ command, args: JSON.parse(JSON.stringify(args)) as Call['args'] });
+            return new Promise((resolve) => resolve(answers[command]?.(args)));
           },
         },
       });

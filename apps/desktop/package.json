@@ -5,7 +5,7 @@
     "start": "ng serve",
     "build": "ng build",
     "test": "ng test --watch=false",
-    "lint": "eslint src e2e",
+    "lint": "eslint src e2e && tsc -p e2e",
     "format": "prettier --write src e2e",
     "format:check": "prettier --check src e2e",
     "e2e": "playwright test",

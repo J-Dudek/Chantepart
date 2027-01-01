@@ -41,7 +41,7 @@ const PAGES: Record<Paper, Page> = {
   Lyre: { width: 2100, height: 1480, smallest: 6.4, largest: 9.6 },
 };
 export const STAFF = { min: 5, max: 9.6, step: 0.2 };
-export const SPACING = { min: 0, max: 24, usual: 4 };
+const SPACING = { min: 0, max: 24, usual: 4 };
 export const PER_LINE = { min: 1, max: 12 };
 
 /** Hauteur de portée, en millimètres, pour une `unit` de Verovio. */
