@@ -6,8 +6,6 @@
  * Chaque note et chaque silence a un identifiant (`id`), que Verovio reprend dans son dessin.
  * Chaque mesure garde son numéro de départ (`source-number`), celui des cadres de l'original,
  * même quand une mesure ajoutée décale la numérotation.
- *
- * Repris de partition-transformation.
  */
 
 import {
@@ -27,7 +25,6 @@ import {
   lengthIn,
   MeasureFill,
   measureFill,
-  measureFills,
   measureOf,
   NoteType,
   Pitch,
@@ -142,17 +139,6 @@ export class ScoreDraft {
   fill(id: string): MeasureFill | null {
     const measure = this.find(id)?.parentElement;
     return measure ? measureFill(measure) : null;
-  }
-
-  /**
-   * Mesures dont la durée ne correspond pas au chiffrage (la première et la dernière peuvent être
-   * plus courtes), comme le contrôle du serveur.
-   */
-  unfilled(): string[] {
-    return Array.from(this.document.getElementsByTagName('part'))
-      .flatMap(measureFills)
-      .filter(({ actual, expected, edge }) => actual > expected || (actual < expected && !edge))
-      .map(({ measure }) => measure);
   }
 
   /**

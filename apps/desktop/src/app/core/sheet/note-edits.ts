@@ -2,7 +2,7 @@
  * Opérations sur les notes d'une partie MusicXML (`score-partwise`), dans le document lui-même :
  * lire une hauteur, un accord, les réglages en vigueur (divisions, armure, chiffrage, clé) ; écrire
  * une hauteur, une figure, des ligatures ; défaire une prolongation. Le brouillon de correction
- * (`ScoreDraft`) s'en sert sur sa copie du document. Repris de partition-transformation.
+ * (`ScoreDraft`) s'en sert sur sa copie du document.
  */
 
 /** Noms des notes dans l'ordre de la gamme (`step` du MusicXML). */
@@ -887,15 +887,6 @@ export function measureFill(measure: Element): MeasureFill {
   const measures = childrenNamed(measure.parentElement!, 'measure');
   const edge = measure === measures[0] || measure === measures.at(-1);
   return fillIn(measure, contextBefore(measure, null), edge);
-}
-
-/** La même chose pour toutes les mesures d'une partie, lues une seule fois. */
-export function measureFills(part: Element): MeasureFill[] {
-  const context = emptyContext();
-  return childrenNamed(part, 'measure').map((measure, i, all) => {
-    childrenNamed(measure, 'attributes').forEach((attributes) => read(attributes, context));
-    return fillIn(measure, context, i === 0 || i === all.length - 1);
-  });
 }
 
 function fillIn(measure: Element, context: Context, edge: boolean): MeasureFill {

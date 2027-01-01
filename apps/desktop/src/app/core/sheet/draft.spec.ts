@@ -120,14 +120,6 @@ describe('ScoreDraft', () => {
     expect(draft.fill('note-7')).toMatchObject({ actual: 2, edge: true });
   });
 
-  it('liste les mesures de durée fausse, la première et la dernière pouvant être plus courtes', () => {
-    const short = note('C5', 4, 'half');
-    const draft = parse(score([short, MISREAD_MEASURE, short, short + short + short]));
-
-    expect(draft.unfilled()).toEqual(['2', '3', '4']);
-    expect(parse(score([short, note('C5', 8, 'whole'), short])).unfilled()).toEqual([]);
-  });
-
   it('corrige la mesure mal lue : le la retiré de l’accord, la noire changée en croche', () => {
     const draft = parse(MISREAD);
     const { draft: withoutA, selected } = draft.without('note-4');
@@ -451,7 +443,7 @@ describe('ScoreDraft', () => {
 
       expect(element(longer.xml(), 'measure')).toHaveLength(4);
       expect(summary(longer.xml())).toEqual(['C5:half./6', 'R:/6', 'E4:half./6', 'R:/6']);
-      expect(longer.unfilled()).toEqual([]);
+      expect(longer.fill('note-2')).toMatchObject({ actual: 3, expected: 3 });
     });
 
     it('retire une mesure et transmet ses réglages à la suivante', () => {
@@ -509,7 +501,7 @@ describe('ScoreDraft', () => {
 
       expect(changed.fill('note-1')).toMatchObject({ actual: 3, expected: 3 });
       expect(changed.fill('note-2')).toMatchObject({ actual: 3, expected: 3 });
-      expect(changed.unfilled()).toEqual([]);
+      expect(changed.fill('note-3')).toMatchObject({ actual: 3, expected: 3 });
     });
   });
 });

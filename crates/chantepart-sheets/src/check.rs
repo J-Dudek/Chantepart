@@ -518,13 +518,15 @@ fn wrong_length(bars: &[Bar], i: usize) -> Option<Text> {
         return None;
     }
     if bar.filled < expected {
-        let edge = i == 0 || i + 1 == bars.len();
-        // Une levée se complète souvent de part et d'autre d'une reprise ou d'une double barre.
-        let signs = |k: usize| bars.get(k).map(|b| &b.signs);
-        let cut = |s: &music::Signs| s.backward.is_some() || s.double || s.ending.is_some();
-        let before = i > 0 && signs(i - 1).is_some_and(cut);
-        let seam = bar.signs.forward || cut(&bar.signs) || before;
-        if edge || (seam && bar.filled > 0) {
+        let edge = |k: usize| k == 0 || k + 1 == bars.len();
+        // Une levée se complète de part et d'autre d'une reprise ou d'une double barre. Sans rien
+        // pour la compléter, il manque une note.
+        let completed = || {
+            (0..bars.len()).any(|k| {
+                k != i && (edge(k) || seam(bars, k)) && bars[k].filled + bar.filled == expected
+            })
+        };
+        if edge(i) || (seam(bars, i) && bar.filled > 0 && completed()) {
             return None;
         }
     }
@@ -540,6 +542,13 @@ fn wrong_length(bars: &[Bar], i: usize) -> Option<Text> {
             found.en, wanted.en
         ),
     })
+}
+
+/// La mesure touche-t-elle une reprise ou une double barre ?
+fn seam(bars: &[Bar], i: usize) -> bool {
+    let cut =
+        |bar: &Bar| bar.signs.backward.is_some() || bar.signs.double || bar.signs.ending.is_some();
+    bars[i].signs.forward || cut(&bars[i]) || (i > 0 && cut(&bars[i - 1]))
 }
 
 fn quarters(ticks: i64) -> Text {
@@ -630,6 +639,16 @@ mod tests {
         let first = format!("{START}{}", note("C5", 2));
         let score = score(&[&first, &full(), &three, &note("C5", 2), &full(), &full()]);
         assert_eq!(inspect(part(&score)), []);
+    }
+
+    #[test]
+    fn signale_une_note_perdue_apres_une_reprise() {
+        let back = "<barline location=\"right\"><bar-style>light-heavy</bar-style><repeat direction=\"backward\"/></barline>";
+        let first = format!("{START}{}", full());
+        let score = score(&[&first, &(full() + back), &note("C5", 4), &full(), &full()]);
+        let found = inspect(part(&score));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].measure, Some(3));
     }
 
     #[test]

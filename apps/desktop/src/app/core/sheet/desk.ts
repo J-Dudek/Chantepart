@@ -58,10 +58,12 @@ export class Desk {
     const id = this.selected();
     return id ? (this.draft()?.facts(id) ?? null) : null;
   });
-  /** Première note de chaque mesure dont la durée est fausse. */
+  /** Première note de chaque mesure à vérifier. */
   readonly wrong = computed(() => {
-    const draft = this.draft();
-    return draft ? draft.unfilled().flatMap((measure) => draft.firstOf(measure) ?? []) : [];
+    const [draft, issues] = [this.draft(), this.part()?.issues ?? []];
+    return issues.flatMap(({ measure, fixed }) =>
+      measure && !fixed ? (draft?.firstOf(String(measure)) ?? []) : [],
+    );
   });
 
   constructor() {
