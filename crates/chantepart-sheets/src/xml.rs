@@ -10,6 +10,9 @@ use chantepart_core::{Error, Result};
 /// Taille d'un document décompressé. Une partie en fait moins d'un million d'octets.
 const MAX_BYTES: u64 = 60 * 1024 * 1024;
 const MAX_NODES: u32 = 6_000_000;
+/// Une partition n'imbrique pas plus d'une dizaine d'éléments. Sans limite, un fichier fait exprès
+/// épuiserait la pile du programme.
+const MAX_DEPTH: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Element {
@@ -249,7 +252,7 @@ pub fn parse(text: &str) -> Result<Element> {
     let document = roxmltree::Document::parse_with_options(text, options).map_err(unreadable)?;
     let root = document.root_element();
     match root.tag_name().name() {
-        "score-partwise" => Ok(convert(root)),
+        "score-partwise" => convert(root, 0),
         "score-timewise" => Err(Error::Sheet(
             "Ce fichier MusicXML est rangé par mesure (score-timewise). Ouvrez-le dans MuseScore, puis exportez-le de nouveau."
                 .into(),
@@ -258,10 +261,28 @@ pub fn parse(text: &str) -> Result<Element> {
     }
 }
 
-fn convert(node: roxmltree::Node) -> Element {
+/// Ramène dans ses bornes un nombre absurde, venu d'un fichier abîmé : il ferait déborder les calculs.
+fn bounded(name: &str, text: &str) -> Option<String> {
+    let (low, high) = match name {
+        "octave" | "display-octave" => (0.0, 9.0),
+        "alter" => (-3.0, 3.0),
+        "fifths" => (-7.0, 7.0),
+        "duration" => (0.0, 1e8),
+        "divisions" => (1.0, 1e6),
+        _ => return None,
+    };
+    let value: f64 = text.trim().parse().ok()?;
+    let value = if value.is_nan() { 0.0 } else { value };
+    (!(low..=high).contains(&value)).then(|| value.clamp(low, high).to_string())
+}
+
+fn convert(node: roxmltree::Node, depth: usize) -> Result<Element> {
+    if depth > MAX_DEPTH {
+        return Err(unreadable("trop d'éléments imbriqués"));
+    }
     // Les blancs de mise en forme, entre deux éléments, ne servent à rien.
     let has_elements = node.children().any(|c| c.is_element());
-    Element {
+    Ok(Element {
         name: node.tag_name().name().to_owned(),
         attributes: node
             .attributes()
@@ -277,15 +298,17 @@ fn convert(node: roxmltree::Node) -> Element {
             .children()
             .filter_map(|child| {
                 if child.is_element() {
-                    Some(Node::Element(convert(child)))
+                    Some(convert(child, depth + 1).map(Node::Element))
                 } else if child.is_text() && !has_elements {
-                    child.text().map(|t| Node::Text(t.to_owned()))
+                    let text = child.text()?;
+                    let text = bounded(node.tag_name().name(), text).unwrap_or(text.to_owned());
+                    Some(Ok(Node::Text(text)))
                 } else {
                     None
                 }
             })
-            .collect(),
-    }
+            .collect::<Result<_>>()?,
+    })
 }
 
 fn decode(data: &[u8]) -> Result<String> {
@@ -369,6 +392,38 @@ mod tests {
         assert_eq!(note.number::<i32>("duration"), Some(4));
         assert!(note.has("rest") && !note.has("chord"));
         assert_eq!(parse(&score.to_document()).unwrap(), score);
+    }
+
+    #[test]
+    fn refuse_une_imbrication_sans_fin() {
+        let deep = |n: usize| {
+            format!(
+                "<score-partwise>{}{}</score-partwise>",
+                "<a>".repeat(n),
+                "</a>".repeat(n)
+            )
+        };
+        assert!(parse(&deep(20)).is_ok());
+        assert!(parse(&deep(200_000)).is_err());
+    }
+
+    #[test]
+    fn ramene_les_nombres_absurdes() {
+        let read = |name: &str, text: &str| {
+            let score = format!("<score-partwise><{name}>{text}</{name}></score-partwise>");
+            parse(&score).unwrap().child(name).unwrap().text()
+        };
+        for (name, text, wanted) in [
+            ("alter", "999999999", "3"),
+            ("alter", "-0.5", "-0.5"),
+            ("octave", "-2147483648", "0"),
+            ("fifths", "12", "7"),
+            ("duration", "9223372036854775807", "100000000"),
+            ("divisions", "0", "1"),
+            ("words", "999999999", "999999999"),
+        ] {
+            assert_eq!(read(name, text), wanted, "{name}");
+        }
     }
 
     #[test]

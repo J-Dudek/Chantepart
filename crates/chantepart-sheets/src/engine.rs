@@ -73,6 +73,8 @@ pub const ALL: [ModelInfo; 3] = [PACKAGE, FRENCH, ENGLISH];
 #[derive(Debug, Clone)]
 pub struct Engine {
     dir: PathBuf,
+    /// Dossier de travail, dans `dir`.
+    work: String,
 }
 
 /// Ce qu'Audiveris a lu.
@@ -90,6 +92,15 @@ impl Engine {
         let dir = dir.into();
         Self {
             dir: std::path::absolute(&dir).unwrap_or(dir),
+            work: "travail".into(),
+        }
+    }
+
+    /// Même moteur, avec un autre dossier de travail : deux lectures ne se gênent pas.
+    pub fn working_in(self, name: &str) -> Self {
+        Self {
+            work: name.into(),
+            ..self
         }
     }
 
@@ -185,7 +196,7 @@ impl Engine {
     }
 
     fn attempt(&self, pages: &[&GrayImage], job: &Job, stage: Stage) -> Result<Reading> {
-        let work = self.dir.join("travail");
+        let work = self.dir.join(&self.work);
         let _ = std::fs::remove_dir_all(work.join("sortie"));
         std::fs::create_dir_all(work.join("sortie")).map_err(|e| Error::file(&work, e))?;
         write_atomic(&work.join("pages.tif"), &tiff(pages)?)?;

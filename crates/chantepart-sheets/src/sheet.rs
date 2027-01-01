@@ -22,7 +22,11 @@ use crate::{collate, music, names, rests, source};
 pub const MUSICXML: [&str; 3] = ["musicxml", "mxl", "xml"];
 const VERSION: u32 = 1;
 const DATA: &str = "partition.json";
-const MAX_ENTRY: u64 = 80 * 1024 * 1024;
+/// Taille d'un projet une fois décompressé, et nombre de pages qu'il peut contenir.
+const MAX_TOTAL: u64 = 500 * 1024 * 1024;
+const MAX_PAGES: usize = 200;
+/// Taille d'un fichier MusicXML.
+const MAX_MUSICXML: u64 = 60 * 1024 * 1024;
 
 /// Partie d'un instrument.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +95,10 @@ pub fn open(files: &[PathBuf], engine: &Engine, job: &Job) -> Result<Sheet> {
         .to_string_lossy()
         .into_owned();
     if is_musicxml(first) {
+        let size = std::fs::metadata(first).map_err(|e| Error::file(first, e))?;
+        if size.len() > MAX_MUSICXML {
+            return Err(Error::Sheet("Ce fichier est trop volumineux.".into()));
+        }
         let data = std::fs::read(first).map_err(|e| Error::file(first, e))?;
         return import(&data, &name);
     }
@@ -591,16 +599,17 @@ impl Sheet {
         let Ok(mut archive) = zip::ZipArchive::new(file) else {
             return Ok(None);
         };
+        let mut left = MAX_TOTAL;
         let mut member = |name: &str| -> Result<Vec<u8>> {
             let entry = archive.by_name(name).map_err(|e| bad(&e))?;
             let mut out = Vec::new();
             entry
-                .take(MAX_ENTRY + 1)
+                .take(left + 1)
                 .read_to_end(&mut out)
                 .map_err(|e| bad(&e))?;
-            if out.len() as u64 > MAX_ENTRY {
-                return Err(Error::Project("fichier trop volumineux".into()));
-            }
+            left = left
+                .checked_sub(out.len() as u64)
+                .ok_or_else(|| Error::Project("fichier trop volumineux".into()))?;
             Ok(out)
         };
         let Ok(data) = member(DATA) else {
@@ -612,7 +621,7 @@ impl Sheet {
                 "il a été créé avec une version plus récente de Chantepart".into(),
             ));
         }
-        if saved.parts.is_empty() || saved.parts.len() > 200 || saved.pages > 1000 {
+        if saved.parts.is_empty() || saved.parts.len() > 200 || saved.pages > MAX_PAGES {
             return Err(Error::Project("la partition est incohérente".into()));
         }
         let pages = (0..saved.pages)

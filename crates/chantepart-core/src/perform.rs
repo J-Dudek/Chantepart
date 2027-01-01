@@ -130,11 +130,16 @@ pub fn perform(score: &Arrangement, speed: f32) -> Result<Vec<f32>> {
 /// Joue des notes avec le son d'un instrument, dans la même salle.
 pub fn play(profile: &Instrument, notes: &[Played]) -> Result<Vec<f32>> {
     let bank = bank(&profile.sound.bank)?;
-    let end = notes.iter().map(|n| n.to).fold(0.0, f64::max);
     if notes.is_empty() {
         return Ok(Vec::new());
     }
-    if !end.is_finite() || end > f64::from(audio::MAX_MINUTES) * 240.0 {
+    let sane =
+        |n: &Played| n.from.is_finite() && n.to.is_finite() && (-24.0..=151.0).contains(&n.pitch);
+    if !notes.iter().all(sane) {
+        return Err(Error::Invalid("note injouable".into()));
+    }
+    let end = notes.iter().map(|n| n.to).fold(0.0, f64::max);
+    if end > f64::from(audio::MAX_MINUTES) * 240.0 {
         return Err(Error::Invalid("partition trop longue".into()));
     }
     let mut dry = vec![0.0f32; ((end + 2.5) * RATE_F) as usize];
@@ -251,8 +256,9 @@ fn sound(out: &mut [f32], bank: &Bank, note: &Played, shift: f64) {
         let Some(cell) = out.get_mut(first + k) else {
             break;
         };
-        while position >= zone.loop_end as f64 {
-            position -= length;
+        if position >= zone.loop_end as f64 {
+            let start = zone.loop_start as f64;
+            position = start + (position - start) % length;
         }
         let t = k as f64;
         let mut level = 1.0;
@@ -512,6 +518,25 @@ mod tests {
         let tongued = dip(&s);
         s.notes[3].slur = true;
         assert!(dip(&s) > tongued * 1.1, "{} et {tongued}", dip(&s));
+    }
+
+    #[test]
+    fn refuse_les_notes_absurdes() {
+        let profile = instrument::find("flute").unwrap();
+        let note = |to: f64, pitch: f64| Played {
+            from: 0.0,
+            to,
+            pitch,
+            force: 0.5,
+            loud: false,
+            tied_in: false,
+            tied_out: false,
+            closing: true,
+        };
+        assert!(play(profile, &[note(0.1, 127.0)]).is_ok());
+        for bad in [note(0.1, 1e9), note(f64::NAN, 60.0), note(1e9, 60.0)] {
+            assert!(play(profile, &[bad]).is_err());
+        }
     }
 
     #[test]

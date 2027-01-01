@@ -1,6 +1,8 @@
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use chantepart_core::models::Models;
 use chantepart_core::project::{Project, Sounds};
@@ -21,6 +23,8 @@ pub struct AppState {
     pub recorder: Mutex<Option<Recorder>>,
     pub cancel: Arc<AtomicBool>,
     pub recovery: Recovery,
+    /// Réserve le dossier de travail tant que l'application est ouverte.
+    _place: Option<File>,
     busy: AtomicBool,
     inner: Mutex<Inner>,
 }
@@ -82,13 +86,15 @@ pub const PROJECT_EXTENSION: &str = "chantepart";
 
 impl AppState {
     pub fn new(data: &Path) -> Self {
+        let (rank, place) = reserve(data);
         Self {
             models: Models::new(data.join("modeles")),
-            engine: Engine::new(data.join("lecture")),
+            engine: Engine::new(data.join("lecture")).working_in(&own("travail", rank)),
             takes: data.join("enregistrements"),
             recorder: Mutex::default(),
             cancel: Arc::default(),
-            recovery: Recovery::new(data.join("reprise")),
+            recovery: Recovery::new(data.join(own("reprise", rank))),
+            _place: place,
             busy: AtomicBool::new(false),
             inner: Mutex::default(),
         }
@@ -148,6 +154,45 @@ impl AppState {
     pub fn is_busy(&self) -> bool {
         self.busy.load(Ordering::Acquire)
     }
+
+    /// Arrête le traitement en cours avant de quitter : le moteur de lecture, un programme à part,
+    /// continuerait seul.
+    pub fn stop(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        while self.is_busy() && started.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Nom d'un dossier propre à une fenêtre. La première garde les noms simples.
+fn own(name: &str, rank: u32) -> String {
+    match rank {
+        1 => name.to_owned(),
+        _ => format!("{name}-{rank}"),
+    }
+}
+
+/// Réserve un dossier de travail : deux fenêtres ouvertes ensemble n'écrivent pas au même endroit.
+/// Un travail interrompu passe d'abord.
+fn reserve(data: &Path) -> (u32, Option<File>) {
+    const WINDOWS: u32 = 9;
+    let locks = data.join("verrous");
+    let _ = std::fs::create_dir_all(&locks);
+    let lock = |rank: u32| {
+        let file = File::create(locks.join(rank.to_string())).ok()?;
+        file.try_lock().is_ok().then_some((rank, file))
+    };
+    let pending = |rank: &u32| {
+        let folder = data.join(own("reprise", *rank));
+        Recovery::new(folder).title().is_some()
+    };
+    (1..=WINDOWS)
+        .filter(pending)
+        .find_map(lock)
+        .or_else(|| (1..=WINDOWS).find_map(lock))
+        .map_or((1, None), |(rank, file)| (rank, Some(file)))
 }
 
 pub struct Busy<'a>(&'a AtomicBool);
@@ -222,6 +267,42 @@ mod tests {
         assert!(state.start().is_err());
         drop(first);
         assert!(state.start().is_ok());
+    }
+
+    #[test]
+    fn deux_fenetres_ne_se_genent_pas() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = reserve(dir.path());
+        let second = reserve(dir.path());
+        assert_eq!((first.0, second.0), (1, 2));
+        drop(first);
+        assert_eq!(reserve(dir.path()).0, 1);
+        // La seconde s'est arrêtée en plein travail : il est proposé au lancement suivant.
+        drop(second);
+        let folder = dir.path().join(own("reprise", 2));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("morceau.chantepart"), "").unwrap();
+        std::fs::write(folder.join("reglages.json"), "{}").unwrap();
+        assert_eq!(reserve(dir.path()).0, 2);
+    }
+
+    #[test]
+    fn quitter_arrete_le_traitement() {
+        let state = AppState::new(Path::new("x"));
+        std::thread::scope(|threads| {
+            let (ready, started) = std::sync::mpsc::channel();
+            let state = &state;
+            threads.spawn(move || {
+                let _busy = state.start().unwrap();
+                ready.send(()).unwrap();
+                while !state.cancel.load(Ordering::Relaxed) {
+                    std::thread::yield_now();
+                }
+            });
+            started.recv().unwrap();
+            state.stop();
+            assert!(!state.is_busy());
+        });
     }
 
     #[test]

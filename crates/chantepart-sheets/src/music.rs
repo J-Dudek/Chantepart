@@ -169,7 +169,7 @@ pub fn pitch(pitch: &Element) -> Option<i32> {
         .unwrap_or(0.0)
         .round() as i32;
     let octave: i32 = pitch.number("octave")?;
-    Some((octave.clamp(-1, 10) + 1) * 12 + step + alter)
+    Some((octave + 1) * 12 + step + alter)
 }
 
 fn barline(line: &Element, signs: &mut Signs) {

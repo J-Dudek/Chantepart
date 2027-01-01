@@ -7,7 +7,8 @@
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -81,6 +82,8 @@ const GAME_FILES: [&str; 4] = [
 /// Taille maximale d'un fichier extrait.
 const MAX_ENTRY: u64 = 64 * 1024 * 1024;
 const MAX_LYRICS_ENTRY: u64 = 1024 * 1024 * 1024;
+/// Silence du réseau au bout duquel un téléchargement est abandonné.
+const STALL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub struct Models {
@@ -317,25 +320,83 @@ fn download(model: &ModelInfo, target: &Path, progress: impl Fn(u64) -> Result<(
         .timeout_global(Some(Duration::from_secs(3600)))
         .build()
         .into();
-    let mut response = agent.get(model.url).call().map_err(|e| bad(&e))?;
-    let mut reader = response.body_mut().as_reader();
+    let url = model.url;
+    let source = move || Ok(agent.get(url).call()?.into_body().into_reader());
     let mut file = File::create(target).map_err(|e| Error::file(target, e))?;
-    let mut buffer = vec![0; 1 << 16];
     let mut received = 0u64;
-    loop {
-        let n = reader.read(&mut buffer).map_err(|e| bad(&e))?;
-        if n == 0 {
-            break;
-        }
-        received += n as u64;
+    receive(source, STALL, |data| {
+        let Some(data) = data else {
+            return progress(received);
+        };
+        received += data.len() as u64;
         if received > model.size {
             return Err(Error::Checksum(model.file.into()));
         }
-        file.write_all(&buffer[..n])
-            .map_err(|e| Error::file(target, e))?;
-        progress(received)?;
-    }
+        file.write_all(data).map_err(|e| Error::file(target, e))?;
+        progress(received)
+    })
+    .map_err(|e| match e {
+        Received::Failed(e) => bad(&e),
+        Received::Stopped(e) => e,
+    })?;
     file.sync_all().map_err(|e| Error::file(target, e))
+}
+
+enum Received {
+    /// Le réseau a échoué.
+    Failed(Box<dyn std::error::Error + Send + Sync>),
+    /// Le destinataire n'en veut plus.
+    Stopped(Error),
+}
+
+/// Lit `source` dans un fil à part et passe les données à `take`. Pendant les silences du réseau,
+/// `take` est quand même appelé, sans données : l'utilisateur peut renoncer à tout moment.
+fn receive<R: Read>(
+    source: impl FnOnce() -> std::result::Result<R, Box<dyn std::error::Error + Send + Sync>>
+    + Send
+    + 'static,
+    patience: Duration,
+    mut take: impl FnMut(Option<&[u8]>) -> Result<()>,
+) -> std::result::Result<(), Received> {
+    let (sender, parts) = sync_channel(16);
+    std::thread::spawn(move || {
+        let mut reader = match source() {
+            Ok(reader) => reader,
+            Err(e) => {
+                let _ = sender.send(Err(e));
+                return;
+            }
+        };
+        let mut buffer = vec![0; 1 << 16];
+        loop {
+            let part = match reader.read(&mut buffer) {
+                Ok(0) => return,
+                Ok(n) => Ok(buffer[..n].to_vec()),
+                Err(e) => Err(e.into()),
+            };
+            let over = part.is_err();
+            if sender.send(part).is_err() || over {
+                return;
+            }
+        }
+    });
+    let mut last = Instant::now();
+    loop {
+        match parts.recv_timeout(Duration::from_millis(200)) {
+            Ok(Ok(data)) => {
+                last = Instant::now();
+                take(Some(&data)).map_err(Received::Stopped)?;
+            }
+            Ok(Err(e)) => return Err(Received::Failed(e)),
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) => {
+                take(None).map_err(Received::Stopped)?;
+                if last.elapsed() > patience {
+                    return Err(Received::Failed("la connexion ne répond plus".into()));
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -351,6 +412,49 @@ mod tests {
             sha256(&path).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn recoit_abandonne_ou_renonce() {
+        /// Donne trois octets, puis plus rien pendant longtemps.
+        struct Stalled(bool);
+        impl Read for Stalled {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::replace(&mut self.0, true) {
+                    std::thread::sleep(Duration::from_secs(20));
+                    return Ok(0);
+                }
+                buffer[..3].copy_from_slice(b"abc");
+                Ok(3)
+            }
+        }
+        let mut got = Vec::new();
+        let whole = receive(
+            || Ok(&b"bonjour"[..]),
+            STALL,
+            |data| {
+                got.extend_from_slice(data.unwrap_or_default());
+                Ok(())
+            },
+        );
+        assert!(whole.is_ok() && got == b"bonjour");
+
+        let started = Instant::now();
+        let silent = receive(
+            || Ok(Stalled(false)),
+            Duration::from_millis(300),
+            |_| Ok(()),
+        );
+        assert!(matches!(silent, Err(Received::Failed(_))));
+        let refused = receive(
+            || Ok(Stalled(false)),
+            STALL,
+            |data| data.map(|_| ()).ok_or(Error::Cancelled),
+        );
+        assert!(matches!(refused, Err(Received::Stopped(Error::Cancelled))));
+        let failed = receive::<&[u8]>(|| Err("hors ligne".into()), STALL, |_| Ok(()));
+        assert!(matches!(failed, Err(Received::Failed(_))));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[test]

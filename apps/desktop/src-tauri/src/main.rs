@@ -8,7 +8,9 @@ mod scores;
 mod state;
 mod system;
 
-use tauri::{DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    DragDropEvent, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 use state::AppState;
 
@@ -121,6 +123,13 @@ fn main() {
             scores::perform_part,
             scores::export_scores,
         ])
-        .run(tauri::generate_context!())
-        .expect("démarrage de Chantepart");
+        .build(tauri::generate_context!())
+        .expect("démarrage de Chantepart")
+        .run(|app, event| {
+            if let RunEvent::Exit = event
+                && let Some(state) = app.try_state::<AppState>()
+            {
+                state.stop();
+            }
+        });
 }

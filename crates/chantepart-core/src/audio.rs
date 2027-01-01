@@ -18,6 +18,8 @@ use crate::{Error, Result};
 pub const SAMPLE_RATE: u32 = 44_100;
 /// Durée maximale acceptée, pour borner la mémoire utilisée.
 pub const MAX_MINUTES: u32 = 15;
+/// Fréquences admises. Convertir un fichier annoncé à 1 Hz épuiserait la mémoire.
+const RATES: std::ops::RangeInclusive<u32> = 4_000..=384_000;
 
 #[derive(Debug, Clone, Default)]
 pub struct Audio {
@@ -116,6 +118,9 @@ pub(crate) fn decode_from(source: Box<dyn MediaSource>, extension: Option<&str>)
         };
         if rate == 0 {
             rate = buffer.spec().rate();
+            if !RATES.contains(&rate) {
+                return Err(Error::Audio(format!("fréquence de {rate} Hz")));
+            }
         } else if rate != buffer.spec().rate() {
             return Err(Error::Audio("fréquence d'échantillonnage variable".into()));
         }
@@ -251,6 +256,16 @@ mod tests {
         let path = dir.path().join("faux.mp3");
         std::fs::write(&path, b"<html>pas du son</html>".repeat(200)).unwrap();
         assert!(decode(&path).is_err());
+    }
+
+    #[test]
+    fn refuse_une_frequence_absurde() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.wav");
+        for rate in [1, 1_000_000] {
+            std::fs::write(&path, wav(rate, 1, &sine(8_000, 440.0, 1.0))).unwrap();
+            assert!(matches!(decode(&path), Err(Error::Audio(_))), "{rate}");
+        }
     }
 
     #[test]

@@ -135,7 +135,7 @@ struct Progress {
 /// Envoie la progression à l'interface, au plus vingt fois par seconde.
 fn reporter(app: &AppHandle) -> impl Fn(Stage, f32) + Sync + use<> {
     let app = app.clone();
-    let last = Mutex::new((Stage::Decode, Instant::now() - Duration::from_secs(1)));
+    let last = Mutex::new((Stage::Decode, Instant::now()));
     move |stage, ratio| {
         let Ok(mut last) = last.lock() else { return };
         if last.0 == stage && ratio < 1.0 && last.1.elapsed() < Duration::from_millis(50) {
@@ -564,39 +564,37 @@ pub async fn audio(state: State<'_, AppState>, track: Track) -> Answer<Response>
         .as_ref()
         .and_then(|s| s.audio.as_ref())
         .ok_or("L'enregistrement n'est pas disponible.")?;
-    let backing: Vec<i16>;
-    let samples = match track {
-        Track::Mix => &sounds.mix,
-        Track::Voice => &sounds.voice,
+    Ok(match track {
+        Track::Mix => pcm(sounds.mix.iter().copied()),
+        Track::Voice => pcm(sounds.voice.iter().copied()),
         Track::Backing => {
             let both = sounds.mix.iter().zip(&sounds.voice);
-            backing = both.map(|(m, v)| m.saturating_sub(*v)).collect();
-            &backing
+            pcm(both.map(|(m, v)| m.saturating_sub(*v)))
         }
-    };
-    Ok(pcm(samples))
+    })
 }
 
-pub fn pcm(samples: &[i16]) -> Response {
-    Response::new(
-        samples
-            .iter()
-            .flat_map(|s| s.to_le_bytes())
-            .collect::<Vec<u8>>(),
-    )
+/// Écrit directement les octets : plusieurs minutes de son ne passent pas deux fois en mémoire.
+fn pcm(samples: impl ExactSizeIterator<Item = i16>) -> Response {
+    let mut out = Vec::with_capacity(samples.len() * 2);
+    for sample in samples {
+        out.extend_from_slice(&sample.to_le_bytes());
+    }
+    Response::new(out)
+}
+
+/// Son joué, entre -1 et 1.
+pub fn played(samples: &[f32]) -> Response {
+    pcm(samples.iter().map(|s| (s * 32_767.0) as i16))
 }
 
 /// Joue la partition avec le son de l'instrument : PCM 16 bits, stéréo, à
 /// [`perform::RATE`].
 #[tauri::command]
 pub async fn perform(score: Arrangement, speed: f32) -> Answer<Response> {
-    blocking(move || {
-        let sound = perform::perform(&score, speed)?;
-        let samples: Vec<i16> = sound.iter().map(|s| (s * 32_767.0) as i16).collect();
-        Ok::<_, Error>(pcm(&samples))
-    })
-    .await?
-    .map_err(text)
+    blocking(move || Ok::<_, Error>(played(&perform::perform(&score, speed)?)))
+        .await?
+        .map_err(text)
 }
 
 /// Enregistre le projet. Rend `false` si l'utilisateur a renoncé.

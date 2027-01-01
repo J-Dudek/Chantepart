@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
-use crate::commands::{Answer, blocking, choose_folder, choose_path, heavy, pcm, safe_name, text};
+use crate::commands::{
+    Answer, blocking, choose_folder, choose_path, heavy, played, safe_name, text,
+};
 use crate::recovery::Parts;
 use crate::state::{AppState, PROJECT_EXTENSION, ScoreSession};
 
@@ -183,12 +185,7 @@ pub async fn follow_part(playing: Playing) -> Answer<Performance> {
 pub async fn perform_part(playing: Playing) -> Answer<Response> {
     blocking(move || {
         let (performance, instrument) = playing.interpret()?;
-        let samples: Vec<i16> = performance
-            .sound(instrument)?
-            .iter()
-            .map(|s| (s * 32_767.0) as i16)
-            .collect();
-        Ok::<_, Error>(pcm(&samples))
+        Ok::<_, Error>(played(&performance.sound(instrument)?))
     })
     .await?
     .map_err(text)
