@@ -17,12 +17,14 @@ import {
   Patch,
   Performance,
   Picked,
+  Player,
   Playing,
   Progress,
   Release,
   Score,
   ScoreFormat,
   Settings,
+  Shelf,
   Track,
   View,
   Wanted,
@@ -217,6 +219,47 @@ export class Backend {
     paper: Paper,
   ): Promise<string | null> {
     return invoke('export_scores', { outputs, format, paper });
+  }
+
+  // --- Bibliothèque --------------------------------------------------------
+
+  openLibrary(): Promise<Shelf> {
+    return invoke('open_library');
+  }
+
+  /** Change le dossier de la bibliothèque. Rend `null` si l'utilisateur a renoncé. */
+  chooseLibrary(): Promise<Shelf | null> {
+    return invoke('choose_library');
+  }
+
+  setPlayer(player: Player | null): Promise<void> {
+    return invoke('set_player', { player });
+  }
+
+  openPiece(file: string): Promise<Opened> {
+    return invoke('open_piece', { file });
+  }
+
+  pieceParts(file: string): Promise<{ parts: Part[]; settings: unknown }> {
+    return invoke('piece_parts', { file });
+  }
+
+  /** Range la partition ouverte, dans un nouveau morceau ou avec les parties de `into`. */
+  shelveParts(parts: readonly Part[], settings: unknown, into: string | null): Promise<Shelf> {
+    return invoke('shelve_parts', { parts, settings, into });
+  }
+
+  shelveSong(score: Score, view: View, into: string | null): Promise<Shelf> {
+    return invoke('shelve_song', { score, view, into });
+  }
+
+  removePiece(file: string): Promise<Shelf> {
+    return invoke('remove_piece', { file });
+  }
+
+  /** Remplace une partie par un MusicXML corrigé ailleurs. Rend `null` si l'utilisateur a renoncé. */
+  replacePart(part: Part): Promise<Part | null> {
+    return invoke('replace_part', { part });
   }
 
   onLevel(handler: (level: MicLevel) => void): Promise<unknown> {

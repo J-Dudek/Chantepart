@@ -80,6 +80,8 @@ seule n'en donne pas.
 - **Écoute** avec le son de l'instrument, reprises, nuances et points d'orgue compris.
 - **Mise en page** en A4, Letter, A5 ou pour lyre : taille des portées, espace entre les lignes, mesures par
   ligne, ou tout sur une seule page.
+- **Retour de MuseScore** : une partie corrigée ailleurs reprend sa place, avec le même en-tête et la même mise en
+  page.
 - **Export** en PDF, MusicXML, MIDI et WAV, partie par partie ou toutes d'un coup.
 
 Sur nos pages d'essai, environ 98 notes sur 100 sont exactes avec un scan net et 94 avec une photo ordinaire.
@@ -88,6 +90,17 @@ bien à plat et bien éclairée. Les partitions manuscrites et les tablatures ne
 
 Le moteur de lecture (116 Mo) est téléchargé à la première partition. Il demande un ordinateur 64 bits à
 processeur Intel ou AMD. Comptez une demi-minute par page.
+
+## Bibliothèque
+
+- **Ranger** : « Ranger… » place la partition ouverte dans la bibliothèque, comme nouveau morceau ou avec les parties
+  d'un morceau déjà présent. Une mélodie tirée d'un enregistrement s'y range aussi.
+- **Retrouver** : les morceaux se cherchent par titre ou par auteur, et leurs parties sont rangées par instrument et
+  par voix. Dites ce que vous jouez : vos parties passent devant.
+- **Distribuer** : une partie, toutes les voix d'un instrument ou le morceau entier, en PDF ou en MusicXML.
+
+La bibliothèque est un simple dossier de projets `.chantepart`, dans « Documents/Chantepart » (ou à côté de la
+version portable). Vous pouvez en choisir un autre, par exemple un dossier partagé entre musiciens.
 
 ## Configuration minimale
 

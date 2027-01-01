@@ -38,6 +38,14 @@
   >
     {{ t().editing.save }}
   </button>
+  <button
+    type="button"
+    class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+    [disabled]="store.busy()"
+    (click)="store.shelving.set(true)"
+  >
+    {{ t().library.shelve }}
+  </button>
   <button type="button" class="j6n-btn j6n-btn--sm" popovertarget="export" [disabled]="store.busy()">
     {{ t().editing.export }}
   </button>

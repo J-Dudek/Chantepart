@@ -136,6 +136,38 @@ export interface Bootstrap {
   interrupted: string | null;
   /** Chercher une mise à jour à chaque lancement. */
   updates: boolean;
+  player: Player | null;
+}
+
+/** Musicien qui se sert de l'application : ses parties passent devant. */
+export interface Player {
+  instrument: string;
+  /** Pupitre : 2 pour une deuxième clarinette. */
+  desk: number | null;
+}
+
+/** Partie en bref. */
+export interface Voice {
+  label: string;
+  instrument: string | null;
+  desk: number | null;
+  percussion: boolean;
+}
+
+/** Morceau de la bibliothèque. */
+export interface Piece {
+  /** Nom du fichier, dans le dossier de la bibliothèque. */
+  file: string;
+  title: string;
+  composer: string;
+  arranger: string;
+  parts: Voice[];
+}
+
+/** Ce que contient la bibliothèque. */
+export interface Shelf {
+  folder: string;
+  pieces: Piece[];
 }
 
 /** Version plus récente de l'application. */

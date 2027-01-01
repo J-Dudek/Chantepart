@@ -23,8 +23,11 @@ use crate::{collate, music, names, rests, source, tempo};
 pub const MUSICXML: [&str; 3] = ["musicxml", "mxl", "xml"];
 const VERSION: u32 = 1;
 const DATA: &str = "partition.json";
+/// Ce qu'il faut savoir d'une partition sans la charger.
+const SUMMARY: &str = "resume.json";
 /// Taille d'un projet une fois décompressé, et nombre de pages qu'il peut contenir.
 const MAX_TOTAL: u64 = 500 * 1024 * 1024;
+const MAX_SUMMARY: u64 = 1024 * 1024;
 const MAX_PAGES: usize = 200;
 /// Taille d'un fichier MusicXML.
 const MAX_MUSICXML: u64 = 60 * 1024 * 1024;
@@ -63,6 +66,47 @@ pub struct Sheet {
     pub settings: serde_json::Value,
 }
 
+/// Partition en bref, pour une liste.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Summary {
+    pub title: String,
+    pub composer: String,
+    pub arranger: String,
+    pub parts: Vec<Voice>,
+}
+
+/// Partie en bref.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Voice {
+    pub label: String,
+    pub instrument: Option<String>,
+    pub desk: Option<u8>,
+    pub percussion: bool,
+}
+
+impl Summary {
+    fn of(parts: &[Part]) -> Self {
+        let first = parts.first().cloned().unwrap_or_default();
+        Self {
+            title: first.title,
+            composer: first.composer,
+            arranger: first.arranger,
+            parts: parts
+                .iter()
+                .map(|p| Voice {
+                    label: p.label.clone(),
+                    instrument: p.instrument.clone(),
+                    // Le nom a pu être corrigé depuis la lecture.
+                    desk: names::desk(&p.label),
+                    percussion: p.percussion,
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Saved {
@@ -98,10 +142,7 @@ pub fn open(files: &[PathBuf], engine: &Engine, job: &Job) -> Result<Sheet> {
     if is_musicxml(first) {
         let size = std::fs::metadata(first).map_err(|e| Error::file(first, e))?;
         if size.len() > MAX_MUSICXML {
-            return Err(Error::Sheet(text!(
-                "Ce fichier est trop volumineux.",
-                "This file is too large."
-            )));
+            return Err(too_large());
         }
         let data = std::fs::read(first).map_err(|e| Error::file(first, e))?;
         return import(&data, &name);
@@ -623,6 +664,51 @@ pub fn import(data: &[u8], file: &str) -> Result<Sheet> {
     })
 }
 
+/// Remplace la musique d'une partie par un fichier corrigé ailleurs. Son en-tête, son instrument
+/// et ses pages d'origine restent.
+pub fn replace(part: &Part, data: &[u8], file: &str) -> Result<Part> {
+    if data.len() as u64 > MAX_MUSICXML {
+        return Err(too_large());
+    }
+    let mut found = import(data, file)?.parts;
+    let named = |p: &Part| names::normalize(&p.label) == names::normalize(&part.label);
+    let alike = |p: &Part| p.instrument == part.instrument && p.desk == part.desk;
+    let rank = match found.len() {
+        1 => Some(0),
+        _ => found
+            .iter()
+            .position(named)
+            .or_else(|| found.iter().position(alike)),
+    };
+    let new = rank.map(|i| found.swap_remove(i)).ok_or_else(|| {
+        Error::Sheet(text!(
+            "Ce fichier contient plusieurs parties, et aucune ne s'appelle « {} ».",
+            "This file contains several parts, and none is called “{}”.",
+            part.label
+        ))
+    })?;
+    let count = |text: &str| xml::parse(text).map_or(0, |score| measures(&score));
+    // Les mesures ne se retrouvent sur l'original que si leur nombre n'a pas changé.
+    let same = count(&new.xml) == count(&part.xml);
+    Ok(Part {
+        xml: new.xml,
+        issues: new.issues,
+        frames: if same {
+            part.frames.clone()
+        } else {
+            Vec::new()
+        },
+        ..part.clone()
+    })
+}
+
+fn too_large() -> Error {
+    Error::Sheet(text!(
+        "Ce fichier est trop volumineux.",
+        "This file is too large."
+    ))
+}
+
 /// Contrôle une partie corrigée.
 pub fn inspect(text: &str) -> Result<Vec<Issue>> {
     let score = xml::parse(text)?;
@@ -709,8 +795,11 @@ impl Sheet {
             settings: self.settings.clone(),
         })
         .map_err(|e| bad(&e))?;
-        zip.start_file(DATA, packed).map_err(|e| bad(&e))?;
-        zip.write_all(&data).map_err(|e| bad(&e))?;
+        let summary = serde_json::to_vec(&Summary::of(&self.parts)).map_err(|e| bad(&e))?;
+        for (name, data) in [(SUMMARY, &summary), (DATA, &data)] {
+            zip.start_file(name, packed).map_err(|e| bad(&e))?;
+            zip.write_all(data).map_err(|e| bad(&e))?;
+        }
         for (i, page) in self.pages.iter().enumerate() {
             zip.start_file(format!("pages/{i}.jpg"), stored)
                 .map_err(|e| bad(&e))?;
@@ -718,6 +807,24 @@ impl Sheet {
         }
         let bytes = zip.finish().map_err(|e| bad(&e))?.into_inner();
         write_atomic(path, &bytes)
+    }
+
+    /// Lit une partition enregistrée en bref, sans ses pages. Rend rien si ce projet est celui
+    /// d'un morceau.
+    pub fn summary(path: &Path) -> Result<Option<Summary>> {
+        let file = std::fs::File::open(path).map_err(|e| Error::file(path, e))?;
+        let Ok(mut archive) = zip::ZipArchive::new(file) else {
+            return Ok(None);
+        };
+        let Ok(entry) = archive.by_name(SUMMARY) else {
+            return Ok(Self::load(path)?.map(|sheet| Summary::of(&sheet.parts)));
+        };
+        let mut data = Vec::new();
+        entry
+            .take(MAX_SUMMARY)
+            .read_to_end(&mut data)
+            .map_err(|e| Error::file(path, e))?;
+        Ok(serde_json::from_slice(&data).ok())
     }
 
     /// Ouvre une partition enregistrée. Rend rien si ce projet est celui d'un morceau.
@@ -1035,6 +1142,42 @@ mod tests {
         assert_eq!(back.parts[0].composer, "J. Martin");
         assert_eq!(back.parts[0].desk, Some(1));
         assert!(rewrite(&part.xml, "trompette-sib", "inconnu", 0).is_err());
+    }
+
+    #[test]
+    fn remplace_une_partie_corrigee_ailleurs() {
+        let mut part = import(two_bars().to_document().as_bytes(), "a.xml")
+            .unwrap()
+            .parts
+            .remove(0);
+        part.title = "Marche".into();
+        part.label = "Clarinette 2".into();
+        part.instrument = Some("clarinette-sib".into());
+        part.desk = Some(2);
+        part.pages = vec![3];
+        part.frames = vec![Frame {
+            measure: 1,
+            page: 0,
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        }];
+        let first = format!("{START}{}", note("E5", 8));
+        let fixed = score(&[&first, &note("F5", 8)]).to_document();
+        let new = replace(&part, fixed.as_bytes(), "corrige.musicxml").unwrap();
+        assert!(new.xml.contains("<step>E</step>") && new.issues.is_empty());
+        assert_eq!((&new.title, &new.label), (&part.title, &part.label));
+        assert_eq!((&new.pages, &new.frames), (&part.pages, &part.frames));
+        // Avec une mesure de plus, on ne sait plus où elles sont sur l'original.
+        let longer = score(&[&first, &note("F5", 8), &note("G5", 8)]).to_document();
+        assert!(
+            replace(&part, longer.as_bytes(), "b.xml")
+                .unwrap()
+                .frames
+                .is_empty()
+        );
+        assert!(replace(&part, b"rien", "c.xml").is_err());
     }
 
     #[test]

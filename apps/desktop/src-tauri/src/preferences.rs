@@ -13,6 +13,18 @@ pub struct Choices {
     pub lang: Option<Lang>,
     /// Chercher une mise à jour à chaque lancement.
     pub updates: bool,
+    /// Dossier de la bibliothèque, s'il a été choisi.
+    pub library: Option<PathBuf>,
+    pub player: Option<Player>,
+}
+
+/// Musicien qui se sert de l'application : ses parties passent devant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Player {
+    pub instrument: String,
+    /// Pupitre : 2 pour une deuxième clarinette.
+    #[serde(default)]
+    pub desk: Option<u8>,
 }
 
 impl Default for Choices {
@@ -20,6 +32,8 @@ impl Default for Choices {
         Self {
             lang: None,
             updates: true,
+            library: None,
+            player: None,
         }
     }
 }
@@ -68,6 +82,7 @@ mod tests {
         let expected = Choices {
             lang: Some(Lang::En),
             updates: false,
+            ..Choices::default()
         };
         assert_eq!(one.read(), expected);
         std::fs::write(dir.path().join("preferences.json"), "{").unwrap();

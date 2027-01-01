@@ -5,7 +5,7 @@
 <header class="top">
   <h1 class="j6n-sr-only">{{ t().sheet.heading(part?.title ?? '') }}</h1>
   <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.home()">
-    {{ t().editing.home }}
+    {{ store.origin() === 'library' ? t().library.back : t().editing.home }}
   </button>
   <div class="names">
     <input
@@ -56,6 +56,16 @@
   >
     {{ t().editing.save }}
   </button>
+  @if (!desk.shelved()) {
+    <button
+      type="button"
+      class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+      [disabled]="messages.busy()"
+      (click)="store.shelving.set(true)"
+    >
+      {{ t().library.shelve }}
+    </button>
+  }
   <button type="button" class="j6n-btn j6n-btn--sm" popovertarget="export" [disabled]="messages.busy()">
     {{ t().editing.export }}
   </button>
@@ -195,6 +205,15 @@
     @for (notice of desk.sheet()?.notices; track notice) {
       <p class="notice">{{ i18n.say(notice) }}</p>
     }
+    <button
+      type="button"
+      class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+      [title]="t().sheet.replaceHint"
+      [disabled]="messages.busy()"
+      (click)="desk.replacePart()"
+    >
+      {{ t().sheet.replace }}
+    </button>
     @if (desk.parts().length > 1) {
       <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="desk.removePart()">
         {{ t().sheet.removePart }}

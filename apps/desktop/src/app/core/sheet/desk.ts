@@ -40,6 +40,8 @@ export class Desk {
   readonly layout = signal<Layout>(LAYOUT);
   readonly tab = signal<Tab>('notes');
   readonly dirty = signal(false);
+  /** Cette partition est déjà dans la bibliothèque. */
+  readonly shelved = signal(false);
   private readonly past = signal<readonly Step[]>([]);
   private readonly future = signal<readonly Step[]>([]);
   readonly canUndo = computed(() => this.past().length > 0);
@@ -90,6 +92,7 @@ export class Desk {
   }
 
   open(sheet: Sheet): void {
+    this.shelved.set(false);
     this.parts.set(sheet.parts);
     this.index.set(0);
     this.selected.set(null);
@@ -165,6 +168,19 @@ export class Desk {
       }
     });
     return made;
+  }
+
+  /** Remplace la musique de la partie affichée par un MusicXML corrigé ailleurs. */
+  async replacePart(): Promise<void> {
+    await this.messages.quietly(async () => {
+      const part = this.part();
+      const corrected = part && (await this.backend.replacePart(part));
+      if (corrected) {
+        this.update(corrected);
+        this.selected.set(null);
+        this.messages.tell((t) => t.sheet.replaced);
+      }
+    });
   }
 
   removePart(): void {

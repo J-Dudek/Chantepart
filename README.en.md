@@ -76,6 +76,7 @@ none.
 - **Playback** with the sound of the instrument, including repeats, dynamics and fermatas.
 - **Page layout** in A4, US Letter, A5 or lyre size: staff size, space between lines, measures per line, or
   everything on a single page.
+- **Back from MuseScore**: a part corrected elsewhere takes its place again, with the same heading and layout.
 - **Export** to PDF, MusicXML, MIDI and WAV, part by part or all at once.
 
 On our test pages, about 98 notes out of 100 are right with a clean scan, and 94 with an ordinary photo. With a
@@ -84,6 +85,17 @@ take it again, flat and well lit. Handwritten scores and tablature are not suppo
 
 The reading engine (116 MB) is downloaded with your first score. It requires a 64-bit computer with an Intel or
 AMD processor. Allow about half a minute per page.
+
+## Library
+
+- **Filing**: "Add to library…" puts the open score in the library, as a new piece or with the parts of a piece that is
+  already there. A melody taken from a recording can be filed too.
+- **Finding**: pieces are searched by title or author, and their parts are sorted by instrument and number. Say what you
+  play: your parts come first.
+- **Handing out**: one part, every part of an instrument or the whole piece, as PDF or MusicXML.
+
+The library is a plain folder of `.chantepart` projects, in "Documents/Chantepart" (or next to the portable version).
+You can choose another one, for instance a folder shared between musicians.
 
 ## System requirements
 

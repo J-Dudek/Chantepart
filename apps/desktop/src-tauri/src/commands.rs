@@ -24,11 +24,12 @@ use chantepart_sheets::sheet::{self, Sheet};
 use chantepart_sheets::source;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter, Manager, State, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType, Wry};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::failure::{Answer, Failure, no_song};
 use crate::paths;
+use crate::preferences::Player;
 use crate::recorder::Recorder;
 use crate::recovery::{Draft, Work};
 use crate::scores::ScoreView;
@@ -61,6 +62,7 @@ pub struct Bootstrap {
     interrupted: Option<String>,
     /// Chercher une mise à jour à chaque lancement.
     updates: bool,
+    player: Option<Player>,
 }
 
 #[derive(Serialize)]
@@ -116,7 +118,7 @@ pub enum Opened {
 }
 
 /// Affiche un travail, à la place du précédent.
-fn show(state: &AppState, work: Work) -> Opened {
+pub fn show(state: &AppState, work: Work) -> Opened {
     let mut inner = state.lock();
     (inner.session, inner.score) = (None, None);
     inner.picked.clear();
@@ -152,6 +154,7 @@ pub async fn heavy<T: Send + 'static>(
     work: impl FnOnce(&AppHandle, &AppState, &Job) -> Answer<T> + Send + 'static,
 ) -> Answer<T> {
     let shared = app.clone();
+    let started = Instant::now();
     let done = blocking(move || {
         // Un fil à part : sa priorité baissée ne se relève plus.
         std::thread::spawn(move || {
@@ -174,7 +177,22 @@ pub async fn heavy<T: Send + 'static>(
         .into())
     });
     shared.state::<AppState>().lock().failure = done.as_ref().err().cloned();
+    if started.elapsed() > LONG {
+        call_back(&shared);
+    }
     done
+}
+
+/// Durée au-delà de laquelle l'utilisateur est sans doute passé à autre chose.
+const LONG: Duration = Duration::from_secs(10);
+
+/// Signale dans la barre des tâches qu'un long traitement est fini, si la fenêtre n'est pas devant.
+fn call_back(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main")
+        && !window.is_focused().unwrap_or(true)
+    {
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
 }
 
 /// État de l'application au lancement. `locale` est la langue du système.
@@ -185,6 +203,7 @@ pub fn bootstrap(state: State<AppState>, locale: String) -> Bootstrap {
         inner.session.is_some() || inner.score.is_some()
     };
     let pending = state.is_busy() || open(&state);
+    let choices = state.preferences.read();
     Bootstrap {
         lang: state.greet(&locale),
         pending,
@@ -197,7 +216,8 @@ pub fn bootstrap(state: State<AppState>, locale: String) -> Bootstrap {
         picked: state.lock().at_start.take(),
         lyrics: models::LYRICS,
         has_lyrics: state.models.has_lyrics(),
-        updates: state.preferences.read().updates,
+        updates: choices.updates,
+        player: choices.player,
     }
 }
 
@@ -817,14 +837,32 @@ pub fn project() -> Text {
 
 /// Dossier où écrire plusieurs partitions.
 pub fn choose_folder(app: &AppHandle) -> Option<PathBuf> {
-    let lang = app.state::<AppState>().lang();
-    let folder = local(
-        dialog(app)
-            .set_title(text!("Dossier des partitions", "Folder for the scores").get(lang))
-            .blocking_pick_folder(),
-    )?;
+    let title = text!("Dossier des partitions", "Folder for the scores");
+    let folder = pick_folder(app, title, None)?;
     app.state::<AppState>().lock().folder = Some(folder.clone());
     Some(folder)
+}
+
+/// Fait choisir un dossier, à partir de `start` s'il est donné.
+pub fn pick_folder(app: &AppHandle, title: Text, start: Option<PathBuf>) -> Option<PathBuf> {
+    let lang = app.state::<AppState>().lang();
+    let mut dialog = dialog(app).set_title(title.get(lang));
+    if let Some(start) = start {
+        dialog = dialog.set_directory(start);
+    }
+    local(dialog.blocking_pick_folder())
+}
+
+/// Fait choisir un fichier MusicXML.
+pub fn pick_musicxml(app: &AppHandle, title: Text) -> Option<PathBuf> {
+    let lang = app.state::<AppState>().lang();
+    let choice = dialog(app)
+        .set_title(title.get(lang))
+        .add_filter("MusicXML", &sheet::MUSICXML)
+        .blocking_pick_file();
+    let path = local(choice)?;
+    app.state::<AppState>().lock().folder = path.parent().map(Path::to_path_buf);
+    Some(path)
 }
 
 pub async fn choose_path(

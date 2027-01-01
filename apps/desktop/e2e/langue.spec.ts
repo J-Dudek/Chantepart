@@ -166,3 +166,22 @@ test.describe('sur un ordinateur en anglais', () => {
     await expect(page.getByText('Project saved.')).toBeVisible();
   });
 });
+
+test('la bibliothèque en anglais', async ({ page }) => {
+  await fakeEngine(page, {
+    library: [
+      {
+        file: 'Marche.chantepart',
+        title: 'Marche des étoiles',
+        composer: '',
+        arranger: '',
+        parts: [{ label: '1re Trompette', instrument: 'trompette-sib', desk: 1, percussion: false }],
+      },
+    ],
+    player: { instrument: 'trompette-sib', desk: 1 },
+  });
+  await language(page).selectOption('English');
+  await page.getByRole('button', { name: 'Open the library' }).click();
+  await page.locator('summary').click();
+  await inEnglish(page);
+});

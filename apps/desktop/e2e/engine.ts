@@ -8,8 +8,12 @@ import type {
   Lang,
   ModelInfo,
   Note,
+  Part,
+  Piece,
+  Player,
   Release,
   Score,
+  Shelf,
 } from '../src/app/core/model';
 import { PAGE, SHEET } from './score';
 
@@ -51,6 +55,9 @@ export async function fakeEngine(
     release?: Release | 'panne';
     /** L'utilisateur ne veut pas de recherche au lancement. */
     noUpdates?: boolean;
+    /** Morceaux de la bibliothèque. */
+    library?: Piece[];
+    player?: Player;
   } = {},
 ) {
   await page.addInitScript(
@@ -69,6 +76,8 @@ export async function fakeEngine(
       interrupted,
       release,
       noUpdates,
+      library,
+      player,
     }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
@@ -112,6 +121,17 @@ export async function fakeEngine(
       window.fire = (event, payload) =>
         listeners.get(event)?.forEach((id) => handlers.get(id)?.({ event, id, payload }));
 
+      const shelf: Shelf = { folder: '/documents/Chantepart', pieces: library };
+      const keep = (into: string | null, piece: Omit<Piece, 'file'>) => {
+        const known = shelf.pieces.find((p) => p.file === into);
+        if (known) {
+          known.parts.push(...piece.parts);
+        } else {
+          shelf.pieces.push({ ...piece, file: `${piece.title}.chantepart` });
+        }
+        return shelf;
+      };
+
       interface Args {
         options: Record<string, unknown>;
         patches: { notes: Note[] }[];
@@ -126,6 +146,10 @@ export async function fakeEngine(
         handler: number;
         locale: string;
         lang: Lang;
+        parts: Part[];
+        into: string | null;
+        file: string;
+        score: Score;
       }
       const answers: Record<string, (args: Args) => unknown> = {
         // La langue choisie survit au rechargement, comme dans le dossier du vrai moteur.
@@ -150,7 +174,25 @@ export async function fakeEngine(
           pending,
           interrupted,
           updates: !noUpdates,
+          player,
         }),
+        open_library: () => shelf,
+        choose_library: () => ({ ...shelf, folder: '/reseau/Fanfare' }),
+        open_piece: () => ({ kind: 'score', view: { ...sheet, saved: true, dirty: false } }),
+        piece_parts: ({ file }) => ({
+          parts: shelf.pieces
+            .find((p) => p.file === file)!
+            .parts.map((voice) => ({ ...sheet.parts[0]!, ...voice })),
+          settings: null,
+        }),
+        shelve_parts: ({ parts, into }) => keep(into, { ...parts[0]!, parts }),
+        shelve_song: ({ score: { title, artist }, into }) =>
+          keep(into, { title, composer: artist, arranger: '', parts: [] }),
+        remove_piece: ({ file }) => {
+          shelf.pieces = shelf.pieces.filter((p) => p.file !== file);
+          return shelf;
+        },
+        replace_part: ({ part }) => ({ ...part, xml: sheet.parts[1]!.xml, issues: [] }),
         find_update: () =>
           release === 'panne'
             ? Promise.reject(
@@ -249,6 +291,8 @@ export async function fakeEngine(
       interrupted: options.interrupted ?? null,
       release: options.release ?? null,
       noUpdates: options.noUpdates ?? false,
+      library: options.library ?? [],
+      player: options.player ?? null,
     },
   );
   await page.goto('/');

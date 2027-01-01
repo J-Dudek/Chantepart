@@ -7,6 +7,7 @@ mod preferences;
 mod recorder;
 mod recovery;
 mod scores;
+mod shelf;
 mod state;
 mod system;
 mod updates;
@@ -128,6 +129,15 @@ fn main() {
             scores::follow_part,
             scores::perform_part,
             scores::export_scores,
+            shelf::open_library,
+            shelf::choose_library,
+            shelf::set_player,
+            shelf::open_piece,
+            shelf::piece_parts,
+            shelf::shelve_parts,
+            shelf::shelve_song,
+            shelf::remove_piece,
+            shelf::replace_part,
             updates::find_update,
             updates::install_update,
             updates::open_downloads,

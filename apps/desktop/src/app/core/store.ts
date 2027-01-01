@@ -22,12 +22,13 @@ import {
 import { between, twins } from './edit';
 import { Engraver } from './engraver';
 import { I18n } from './i18n/i18n';
+import { Library } from './library';
 import { Messages } from './messages';
 import { Player } from './player';
 import { Desk } from './sheet/desk';
 import { Updates } from './updates';
 
-export type Phase = 'loading' | 'setup' | 'home' | 'working' | 'editor' | 'sheet';
+export type Phase = 'loading' | 'setup' | 'home' | 'library' | 'working' | 'editor' | 'sheet';
 
 const DEFAULTS: Settings = {
   instrument: 'clarinette-sib',
@@ -54,6 +55,7 @@ export class Store {
   private readonly i18n = inject(I18n);
   private readonly desk = inject(Desk);
   private readonly updates = inject(Updates);
+  private readonly library = inject(Library);
 
   readonly phase = signal<Phase>('loading');
   readonly version = signal('');
@@ -126,6 +128,10 @@ export class Store {
   /** Prise au micro en cours. */
   readonly recording = signal<MicLevel | null>(null);
   readonly choosingParts = signal(false);
+  /** Écran où l'on revient en quittant une partition. */
+  readonly origin = signal<'home' | 'library'>('home');
+  /** La partition ouverte est à ranger dans la bibliothèque. */
+  readonly shelving = signal(false);
 
   /** Les corrections se suivent : chacune part du résultat de la précédente. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -161,6 +167,11 @@ export class Store {
       this.engine.set(boot.engine);
       this.readsScores.set(boot.readsScores);
       this.lyrics = { model: boot.lyrics, ready: boot.hasLyrics };
+      this.library.instruments.set(boot.instruments);
+      this.library.player.set(boot.player);
+      if (boot.player) {
+        this.settings.update((s) => ({ ...s, instrument: boot.player!.instrument }));
+      }
       await Promise.all([
         this.backend.onProgress((p) => this.progress.set(p)),
         this.backend.onDrag((over) => this.dragging.set(over && this.phase() !== 'working')),
@@ -382,13 +393,15 @@ export class Store {
   }
 
   /** Affiche ce qui vient d'être analysé, lu ou rouvert. */
-  private async enter(opened: Opened): Promise<void> {
+  private async enter(opened: Opened, origin: 'home' | 'library' = 'home'): Promise<void> {
     this.player.reset();
+    this.origin.set(origin);
     this.interrupted.set(null);
     this.picked.set(null);
     this.order.set([]);
     if (opened.kind === 'score') {
       this.desk.open(opened.view);
+      this.desk.shelved.set(origin === 'library');
       this.phase.set('sheet');
     } else {
       await this.enterSong(opened.view);
@@ -425,9 +438,50 @@ export class Store {
     void this.backend.cancel();
   }
 
+  /** Quitte la partition ouverte, pour l'accueil ou la bibliothèque d'où elle vient. */
   async home(): Promise<void> {
     if (await this.leaveSession()) {
-      this.phase.set('home');
+      if (this.origin() === 'library') {
+        await this.openLibrary();
+      } else {
+        this.phase.set('home');
+      }
+    }
+  }
+
+  // --- Bibliothèque ----------------------------------------------------------
+
+  async openLibrary(): Promise<void> {
+    await this.messages.quietly(async () => {
+      await this.library.load();
+      this.phase.set('library');
+    });
+  }
+
+  closeLibrary(): void {
+    this.phase.set('home');
+  }
+
+  async openPiece(file: string): Promise<void> {
+    await this.work('library', async () => this.enter(await this.backend.openPiece(file), 'library'));
+  }
+
+  /** Titre de la partition ouverte. */
+  readonly shownTitle = computed(() => this.session()?.title ?? this.desk.part()?.title ?? '');
+
+  /** Range la partition ouverte, dans un nouveau morceau ou avec les parties de `into`. */
+  async shelve(into: string | null): Promise<void> {
+    const score = this.score();
+    const song = this.session() && score;
+    const keep = song
+      ? () => this.backend.shelveSong(song, this.settings().view, into)
+      : () => this.backend.shelveParts(this.desk.parts(), this.desk.layout(), into);
+    if (await this.library.shelve(this.shownTitle(), keep)) {
+      this.shelving.set(false);
+      if (!song) {
+        this.desk.dirty.set(false);
+        this.desk.shelved.set(true);
+      }
     }
   }
 

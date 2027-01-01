@@ -4,6 +4,7 @@ pub mod check;
 pub mod clean;
 mod collate;
 pub mod engine;
+pub mod library;
 pub mod locate;
 pub mod music;
 pub mod names;

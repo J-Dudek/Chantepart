@@ -17,6 +17,22 @@ pub fn data_dir(app: &AppHandle) -> Result<PathBuf, Box<dyn std::error::Error>> 
     Ok(dir)
 }
 
+/// Dossier de la bibliothèque : avec le reste en version portable, sinon parmi les documents de
+/// l'utilisateur, que désinstaller l'application n'efface pas.
+pub fn library_dir(app: &AppHandle) -> PathBuf {
+    let portable = program_dir().ok().and_then(|dir| portable_dir(&dir));
+    let data = || app.path().app_local_data_dir();
+    match portable {
+        Some(dir) => dir.join("bibliotheque"),
+        None => app
+            .path()
+            .document_dir()
+            .or_else(|_| data())
+            .unwrap_or_default()
+            .join("Chantepart"),
+    }
+}
+
 /// Dossier d'où l'application a été lancée. Une AppImage en change avant de démarrer ; celui de
 /// départ reste dans l'environnement.
 pub fn launch_dir() -> PathBuf {

@@ -165,6 +165,15 @@ import { Language } from './language';
             {{ t().home.openProject }}
           </button>
         </p>
+        <section class="shelf" aria-labelledby="library">
+          <div>
+            <h2 id="library">{{ t().library.title }}</h2>
+            <p>{{ t().library.tagline }}</p>
+          </div>
+          <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.openLibrary()">
+            {{ t().library.open }}
+          </button>
+        </section>
       }
 
       <footer>
@@ -275,6 +284,19 @@ import { Language } from './language';
     }
     .notice h2 {
       margin-top: 0;
+    }
+    .shelf {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--j6n-space-3) var(--j6n-space-5);
+      padding: var(--j6n-space-4) var(--j6n-space-5);
+      border: 1px solid var(--j6n-border);
+      border-radius: var(--j6n-radius-lg);
+    }
+    .shelf :is(h2, p) {
+      margin: 0;
     }
     .choices {
       display: grid;
