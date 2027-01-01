@@ -13,6 +13,7 @@ import {
 import { Engraver } from '../core/engraver';
 import { I18n } from '../core/i18n/i18n';
 import { Messages } from '../core/messages';
+import { centre, settle } from '../core/scroll';
 
 const SIGNS = 'g.note, g.rest, g.mRest';
 /** Distance, en points, où un clic vaut pour le signe voisin. */
@@ -130,13 +131,14 @@ export class ScoreView {
       this.drawn();
       this.mark('twin', this.twins());
       this.mark('selected', this.selected());
-      this.reveal(this.cursor());
+      this.reveal(this.cursor(), 'instant');
     });
     effect(() => {
       this.drawn();
       const note = this.playing();
       this.mark('playing', note === null ? [] : [note]);
-      this.reveal(note);
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.reveal(note, calm ? 'instant' : 'smooth');
     });
   }
 
@@ -151,7 +153,12 @@ export class ScoreView {
       // Analysé comme document à part, jamais comme HTML : aucun script ne peut s'exécuter.
       const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
       parsed.setAttribute('role', 'img');
-      this.sheet().nativeElement.replaceChildren(document.adoptNode(parsed));
+      const sheet = this.sheet().nativeElement;
+      sheet.replaceChildren(document.adoptNode(parsed));
+      const panel = sheet.closest('.scroll');
+      if (panel) {
+        settle(panel);
+      }
       this.drawn.update((n) => n + 1);
     } catch (error) {
       this.messages.fail(error);
@@ -177,14 +184,13 @@ export class ScoreView {
   }
 
   /** Amène une note sous les yeux. */
-  private reveal(id: string | null): void {
+  private reveal(id: string | null, behavior: ScrollBehavior): void {
     const first = id === null ? undefined : this.pieces(id)[0];
-    if (first) {
-      const box = first.getBoundingClientRect();
-      const view = first.closest('.scroll')?.getBoundingClientRect();
-      if (view && (box.top < view.top + 40 || box.bottom > view.bottom - 40)) {
-        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        first.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    const view = first?.closest('.scroll');
+    if (first && view) {
+      const [box, frame] = [first.getBoundingClientRect(), view.getBoundingClientRect()];
+      if (box.top < frame.top + 40 || box.bottom > frame.bottom - 40) {
+        centre(view, first, behavior);
       }
     }
   }

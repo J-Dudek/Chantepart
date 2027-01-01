@@ -14,6 +14,7 @@ import { Backend } from '../core/backend';
 import { I18n } from '../core/i18n/i18n';
 import { Messages } from '../core/messages';
 import { Frame } from '../core/model';
+import { centre, settle } from '../core/scroll';
 
 /** Pages de l'original, où la mesure choisie est encadrée. */
 @Component({
@@ -38,7 +39,7 @@ import { Frame } from '../core/model';
         +
       </button>
     </div>
-    <div class="view" tabindex="0" role="region" [attr.aria-label]="t().sheet.original">
+    <div #view class="view" tabindex="0" role="region" [attr.aria-label]="t().sheet.original">
       <div [style.width.%]="scale() * 100">
         @for (page of pages(); track page; let rank = $index) {
           <div class="page">
@@ -133,6 +134,7 @@ export class Original {
   protected readonly t = inject(I18n).t;
   private readonly backend = inject(Backend);
   private readonly messages = inject(Messages);
+  private readonly view = viewChild.required<ElementRef<HTMLElement>>('view');
   private readonly mark = viewChild<ElementRef<HTMLElement>>('mark');
   protected readonly urls = signal<Readonly<Record<number, string>>>({});
   protected readonly loaded = signal(0);
@@ -152,13 +154,11 @@ export class Original {
     afterRenderEffect(() => {
       this.loaded();
       this.scale();
-      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (this.frame()) {
-        this.mark()?.nativeElement.scrollIntoView({
-          block: 'center',
-          inline: 'center',
-          behavior: calm ? 'auto' : 'smooth',
-        });
+      const view = this.view().nativeElement;
+      settle(view);
+      const mark = this.mark();
+      if (this.frame() && mark) {
+        centre(view, mark.nativeElement);
       }
     });
     inject(DestroyRef).onDestroy(() => {

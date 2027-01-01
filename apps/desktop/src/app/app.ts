@@ -102,10 +102,11 @@ import { Working } from './features/working';
     </dialog>
   `,
   styles: `
+    /* Chaque écran défile pour lui-même. Un défilement commun pouvait survivre au changement d'écran :
+       WebKit ne le ramène pas au début tant que la page glisse, et le menu du haut restait caché. */
     :host {
       display: block;
       height: 100vh;
-      overflow-y: auto;
     }
     .centre {
       display: grid;

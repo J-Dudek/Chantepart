@@ -205,7 +205,8 @@ import { Language } from './language';
     :host {
       position: relative;
       display: block;
-      min-height: 100%;
+      height: 100%;
+      overflow-y: auto;
     }
     app-language {
       position: absolute;

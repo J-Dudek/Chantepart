@@ -309,9 +309,10 @@ export async function openSong(page: Page, options: { rap?: boolean; loop?: bool
   await page.locator('g.note').first().waitFor();
 }
 
-/** Lit une partition et attend sa gravure. */
-export async function openScore(page: Page) {
+/** Lit une partition et attend sa gravure ; `before` agit d'abord sur l'accueil. */
+export async function openScore(page: Page, before?: () => Promise<void>) {
   await fakeEngine(page, { files: { kind: 'pages', names: ['marche.pdf'] } });
+  await before?.();
   await page.getByRole('button', { name: /Choisir une partition|Choose a score/ }).click();
   await page.getByRole('button', { name: /Lire la partition|Read the score/ }).click();
   await page.locator('g.note').first().waitFor();

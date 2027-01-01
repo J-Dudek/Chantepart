@@ -38,6 +38,30 @@ fn choose_renderer() {
     }
 }
 
+const WIDTH: f64 = 1240.0;
+const HEIGHT: f64 = 820.0;
+/// Hauteur prise autour de la page : barre de titre et barre du bureau.
+const AROUND: f64 = 60.0;
+
+/// Taille utile du plus petit écran, compte tenu de l'agrandissement réglé dans le système.
+fn screen(app: &tauri::AppHandle) -> Option<(f64, f64)> {
+    let screens = app.available_monitors().ok()?;
+    screens
+        .iter()
+        .map(|m| {
+            m.work_area()
+                .size
+                .to_logical::<f64>(m.scale_factor())
+                .into()
+        })
+        .min_by(|a: &(f64, f64), b| a.1.total_cmp(&b.1))
+}
+
+/// La fenêtre tient-elle dans cet écran ? Sinon elle l'occupe tout entier, au lieu d'en sortir.
+fn roomy((width, height): (f64, f64)) -> bool {
+    width >= WIDTH && height >= HEIGHT + AROUND
+}
+
 fn main() {
     system::warn_realtime_threads();
     #[cfg(target_os = "linux")]
@@ -63,7 +87,8 @@ fn main() {
             let window = window.additional_browser_args("--remote-debugging-port=9222");
             window
                 .title("Chantepart")
-                .inner_size(1240.0, 820.0)
+                .inner_size(WIDTH, HEIGHT)
+                .maximized(!screen(app.handle()).is_none_or(roomy))
                 .min_inner_size(820.0, 600.0)
                 // En version portable, rien n'est écrit ailleurs que dans ce dossier.
                 .data_directory(data.join("navigateur"))
@@ -152,4 +177,18 @@ fn main() {
                 state.stop();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::roomy;
+
+    #[test]
+    fn occupe_tout_un_petit_ecran() {
+        assert!(roomy((1920.0, 1080.0)));
+        assert!(roomy((2560.0, 1400.0)));
+        // 1920 × 1080 agrandi à 150 %, et un petit portable.
+        assert!(!roomy((1280.0, 720.0)));
+        assert!(!roomy((1366.0, 768.0)));
+    }
 }
