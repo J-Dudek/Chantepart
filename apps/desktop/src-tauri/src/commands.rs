@@ -59,6 +59,8 @@ pub struct Bootstrap {
     pending: bool,
     /// Titre d'un travail interrompu par l'arrêt de l'application.
     interrupted: Option<String>,
+    /// Chercher une mise à jour à chaque lancement.
+    updates: bool,
 }
 
 #[derive(Serialize)]
@@ -147,7 +149,7 @@ fn reporter(app: &AppHandle) -> impl Fn(Stage, f32) + Sync + use<> {
 /// Exécute un traitement long hors du fil de l'interface.
 pub async fn heavy<T: Send + 'static>(
     app: AppHandle,
-    work: impl FnOnce(&AppHandle, &AppState, &Job) -> Result<T, Error> + Send + 'static,
+    work: impl FnOnce(&AppHandle, &AppState, &Job) -> Answer<T> + Send + 'static,
 ) -> Answer<T> {
     let shared = app.clone();
     let done = blocking(move || {
@@ -158,7 +160,7 @@ pub async fn heavy<T: Send + 'static>(
             let _busy = state.start()?;
             let report = reporter(&app);
             let job = Job::new(&report, &state.cancel);
-            work(&app, &state, &job).map_err(Failure::from)
+            work(&app, &state, &job)
         })
         .join()
     })
@@ -195,6 +197,7 @@ pub fn bootstrap(state: State<AppState>, locale: String) -> Bootstrap {
         picked: state.lock().at_start.take(),
         lyrics: models::LYRICS,
         has_lyrics: state.models.has_lyrics(),
+        updates: state.preferences.read().updates,
     }
 }
 
@@ -320,7 +323,7 @@ pub async fn open_picked(app: AppHandle, solo: bool, order: Vec<usize>) -> Answe
             if kind == Kind::Pages
                 && let Some(file) = state.engine.missing().first()
             {
-                return Err(Error::ModelMissing(file.name.into()));
+                return Err(Error::ModelMissing(file.name.into()).into());
             }
             let files: Vec<PathBuf> = match kind {
                 Kind::Pages => order
@@ -359,7 +362,7 @@ pub async fn open_picked(app: AppHandle, solo: bool, order: Vec<usize>) -> Answe
             }
         } else {
             if let Some(model) = state.models.missing().first() {
-                return Err(Error::ModelMissing(model.name.into()));
+                return Err(Error::ModelMissing(model.name.into()).into());
             }
             start_runtime(app)?;
             let outcome = analysis::analyse(&path, &state.models, solo, job)?;

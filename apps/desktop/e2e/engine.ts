@@ -1,7 +1,16 @@
 import { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Engraving, Failure, Instrument, Lang, ModelInfo, Note, Score } from '../src/app/core/model';
+import type {
+  Engraving,
+  Failure,
+  Instrument,
+  Lang,
+  ModelInfo,
+  Note,
+  Release,
+  Score,
+} from '../src/app/core/model';
 import { PAGE, SHEET } from './score';
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'fixture.json'), 'utf8')) as {
@@ -38,10 +47,29 @@ export async function fakeEngine(
     atStart?: boolean;
     /** Le moteur de lecture n'est pas encore installé. */
     noEngine?: boolean;
+    /** Version plus récente à annoncer ; « panne » si la recherche échoue. */
+    release?: Release | 'panne';
+    /** L'utilisateur ne veut pas de recherche au lancement. */
+    noUpdates?: boolean;
   } = {},
 ) {
   await page.addInitScript(
-    ({ data, sheet, scan, files, atStart, noEngine, missing, hold, rap, loop, pending, interrupted }) => {
+    ({
+      data,
+      sheet,
+      scan,
+      files,
+      atStart,
+      noEngine,
+      missing,
+      hold,
+      rap,
+      loop,
+      pending,
+      interrupted,
+      release,
+      noUpdates,
+    }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
       const both = (fr: string, en: string) => ({ fr, en });
@@ -121,7 +149,18 @@ export async function fakeEngine(
           hasLyrics: false,
           pending,
           interrupted,
+          updates: !noUpdates,
         }),
+        find_update: () =>
+          release === 'panne'
+            ? Promise.reject(
+                Object.assign(new Error(), {
+                  ...both('GitHub ne répond pas.', 'GitHub is not responding.'),
+                  cancelled: false,
+                }),
+              )
+            : release,
+        install_update: () => new Promise((_, reject) => (cancelled = reject)),
         set_language: ({ lang }) => sessionStorage.setItem('langue', lang),
         install_models: () => [],
         install_engine: () => [],
@@ -208,6 +247,8 @@ export async function fakeEngine(
       loop: options.loop ?? false,
       pending: options.pending ?? false,
       interrupted: options.interrupted ?? null,
+      release: options.release ?? null,
+      noUpdates: options.noUpdates ?? false,
     },
   );
   await page.goto('/');

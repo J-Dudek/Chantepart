@@ -83,6 +83,20 @@ export const en: Words = {
     version: (number) => `Version ${number}`,
   },
 
+  updates: {
+    ready: (version) => `Version ${version} is available`,
+    automatic: 'Chantepart downloads it, closes, then opens again. Your projects and settings stay the same.',
+    byHand:
+      'Download it and replace the app. Keep the “donnees-chantepart” folder: it holds your models and your ' +
+      'settings.',
+    install: 'Update',
+    page: 'Open the download page',
+    later: 'Later',
+    look: 'Check for updates',
+    atLaunch: 'Check every time the app starts',
+    latest: 'You have the latest version.',
+  },
+
   setup: {
     song: 'One step before your first song',
     songText: (size) =>
@@ -119,6 +133,7 @@ export const en: Words = {
       read: 'Reading the notes',
       reread: 'Reading doubtful measures again',
       check: 'Checking',
+      install: 'Installing',
     },
   },
 

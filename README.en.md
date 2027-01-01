@@ -8,8 +8,8 @@ A song or a printed score, written for your instrument and your level.
 - **From a score** (PDF, scan or photo), it reads the music, helps you correct it, transposes it, simplifies it
   and lays it out again.
 
-It is a portable desktop app for Windows and Linux, in English and French. Everything happens on your computer:
-no song or score is ever sent over the Internet.
+It is a desktop app for Windows and Linux, to install or to carry along, in English and French. Everything happens
+on your computer: no song or score is ever sent over the Internet.
 
 ## From a song
 
@@ -85,24 +85,58 @@ take it again, flat and well lit. Handwritten scores and tablature are not suppo
 The reading engine (116 MB) is downloaded with your first score. It requires a 64-bit computer with an Intel or
 AMD processor. Allow about half a minute per page.
 
+## System requirements
+
+| | Minimum | Recommended |
+|---|---|---|
+| System | up-to-date Windows 10, or Windows 11; a Linux released since 2022 (Ubuntu 22.04, Debian 12, Fedora…) | |
+| Processor | Intel or AMD, 64-bit, 2 cores | 4 cores |
+| Memory | 4 GB | 8 GB |
+| Disk | 600 MB, or 1.3 GB with lyrics | |
+| Screen | 1024 × 768 | 1440 × 900 |
+| Internet | to install, and the first time you use it | |
+
+There is no version for Mac, nor for ARM processors. No graphics card is needed.
+
+On a small 2-core processor, a 3-minute song takes about 3 minutes to analyze, and a page of sheet music half a
+minute.
+
 ## Installing
 
-There is nothing to install or compile. Download the archive for your system from the
-[releases page](https://github.com/J-Dudek/chantepart/releases/latest).
+Everything is on the [releases page](https://github.com/J-Dudek/chantepart/releases/latest). There is nothing to
+compile.
 
-- **Windows**: unzip the `.zip` and run `Chantepart.exe`. The program is not signed, so Windows may show a warning
-  ("More info", then "Run anyway"). WebView2 is required; it is already there on Windows 11 and on up-to-date
-  Windows 10.
-- **Linux** (Ubuntu 22.04, Debian 12, Fedora or later): extract the `.tar.gz` and run `Chantepart.AppImage`.
+| System | Installed version | Portable version |
+|---|---|---|
+| Windows | `windows-x64-setup.exe` | `windows-x64-portable.zip` |
+| Ubuntu, Debian, Mint | `linux-x64.deb` | `linux-x64-portable.tar.gz` |
+| Fedora | `linux-x64.rpm` | `linux-x64-portable.tar.gz` |
 
-Plan for 4 GB of free memory. On a small 2-core processor, a 3-minute song takes about 3 minutes to analyze.
+- **Installed version**: it has its place in the menu, opens `.chantepart` projects with a double-click and updates
+  itself. On Windows, it installs without administrator rights. On Linux, open the package, or type
+  `sudo apt install ./Chantepart-….deb` (`sudo dnf install ./Chantepart-….rpm` on Fedora).
+- **Portable version**: extract the archive wherever you like, on a USB stick for instance, and run `Chantepart.exe`
+  or `Chantepart.AppImage`.
+
+The program is not signed with Microsoft, so Windows may show a warning ("More info", then "Run anyway"). WebView2
+is required; it is already there on Windows 11 and on up-to-date Windows 10, and the installer adds it if it is
+missing.
+
+**Updates.** Each time it starts, the app asks GitHub whether there is a newer version, and offers it to you. The
+installed version downloads it, checks its signature, installs it and opens again; on Linux, the system asks for your
+password. The portable version opens the download page: replace the program, and keep the `donnees-chantepart` folder.
+Nothing else is sent, and the checkbox at the bottom of the home screen turns this off.
+
+**Uninstalling.** Use the Windows settings, or `sudo apt remove chantepart` (`sudo dnf remove chantepart`). Your
+projects stay. So do the models and settings: on Windows, the uninstaller offers to delete them; on Linux, delete
+`~/.local/share/fr.byj6n.chantepart`. A portable version goes away with its folder.
 
 With your first song, the app downloads its two analysis models (112 MB); with your first score, the reading
 engine (116 MB). Their checksums are verified. On a computer that cannot reach GitHub, these files can be imported
 by hand.
 
-**Data.** As long as `portable.txt` is next to the program, everything is kept in `donnees-chantepart`, in the same
-place. On Linux, this folder is already next to the AppImage; without it, everything would go to your home folder.
+**Data.** The portable version keeps everything in `donnees-chantepart`, next to itself, as long as `portable.txt`
+(Windows) or that folder (Linux) is there. The installed version uses your home folder.
 
 **Language.** The app follows your system's language: French if it is French, English otherwise. A menu, on the
 home screen and below the settings, lets you switch at any time; your choice is remembered.
@@ -195,14 +229,14 @@ npm --prefix apps/desktop ci
 npm --prefix apps/desktop run tauri dev    # starts the app (Ctrl+C to stop it)
 ```
 
-Tests and portable version (on Linux, the latter also needs `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio`
-and `gstreamer1.0-alsa`):
+Tests and packages (on Linux, the latter also need `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio`,
+`gstreamer1.0-alsa` and `rpm`):
 
 ```sh
 npm --prefix apps/desktop test
 npm --prefix apps/desktop run e2e   # the first time: (cd apps/desktop && npx playwright install chromium)
 cargo test --workspace
-./scripts/portable.sh linux         # result in portable/
+./scripts/paquets.sh linux          # portable and installable versions, in paquets/
 ```
 
 From the command line:
@@ -217,7 +251,24 @@ cargo run --release -p chantepart-cli -- lire page1.jpg page2.jpg -o output    #
 Messages and scores are in your system's language; `--langue fr` or `--langue en` overrides it. The `--help` text is
 in French only.
 
-Pushing a `v1.2.3` tag publishes the Windows and Linux versions with their checksums.
+### Publishing a version
+
+1. Change `version` in `Cargo.toml`, run `cargo check` and commit.
+2. Push the tag with the same number: `git tag v1.2.3 && git push origin v1.2.3`.
+
+The CI builds the packages, tries them (installation, update, removal), signs them and publishes them. Installed apps
+then offer that version.
+
+The first time, you need to create the key that signs updates. Keep a copy in a safe place: without it, the apps
+already installed would refuse any new version.
+
+```sh
+cd apps/desktop
+npx tauri signer generate -w ~/.tauri/chantepart.key      # choose a password
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/chantepart.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+gh variable set CHANTEPART_CLE_PUBLIQUE < ~/.tauri/chantepart.key.pub
+```
 
 ## Security
 
@@ -225,6 +276,7 @@ Pushing a `v1.2.3` tag publishes the Windows and Linux versions with their check
   the user.
 - Strict content policy; no external page can be displayed.
 - Models and libraries are downloaded over HTTPS and verified with a SHA-256 checksum.
+- Signed updates: the app refuses a package without a signature, or signed for another version number.
 - The CI looks for known vulnerabilities on every change and every week.
 
 ## Licenses and rights

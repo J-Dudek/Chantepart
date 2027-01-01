@@ -14,14 +14,6 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Code de la langue, que relit [`Lang::of`].
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Fr => "fr",
-            Self::En => "en",
-        }
-    }
-
     /// Langue qui convient à un réglage du système : « fr-BE », « fr_FR.UTF-8 », « de »…
     pub fn of(locale: &str) -> Self {
         let code = locale.split(['-', '_', '.']).next().unwrap_or_default();

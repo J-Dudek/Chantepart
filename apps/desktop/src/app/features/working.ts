@@ -36,9 +36,11 @@ const READING: readonly Stage[] = ['clean', 'read', 'reread', 'check'];
         </div>
         <p class="line">{{ t().working.preparing }}…</p>
       }
-      <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.cancel()">
-        {{ t().cancel }}
-      </button>
+      @if (stage() !== 'install') {
+        <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.cancel()">
+          {{ t().cancel }}
+        </button>
+      }
     </main>
   `,
   styles: `
@@ -73,13 +75,15 @@ const READING: readonly Stage[] = ['clean', 'read', 'reread', 'check'];
 export class Working {
   protected readonly store = inject(Store);
   protected readonly t = inject(I18n).t;
-  private readonly stage = computed(() => this.store.progress()?.stage);
+  protected readonly stage = computed(() => this.store.progress()?.stage);
   private readonly reading = computed(() => READING.some((stage) => stage === this.stage()));
   protected readonly title = computed(() => {
     const { working } = this.t();
-    switch (this.stage()) {
+    const stage = this.stage();
+    switch (stage) {
       case 'download':
-        return working.stages.download;
+      case 'install':
+        return working.stages[stage];
       case 'lyrics':
         return working.lyrics;
       default:

@@ -8,7 +8,7 @@ Un morceau ou une partition imprimée, écrits pour votre instrument et votre ni
 - **Depuis une partition** (PDF, scan ou photo), il relit la musique, vous aide à la corriger, la transpose,
   la simplifie et la remet en page.
 
-Application de bureau portable pour Windows et Linux, en français et en anglais. Tout se passe sur
+Application de bureau pour Windows et Linux, à installer ou portable, en français et en anglais. Tout se passe sur
 l'ordinateur : ni morceau ni partition ne sont envoyés sur Internet.
 
 ## Depuis un morceau
@@ -89,27 +89,60 @@ bien à plat et bien éclairée. Les partitions manuscrites et les tablatures ne
 Le moteur de lecture (116 Mo) est téléchargé à la première partition. Il demande un ordinateur 64 bits à
 processeur Intel ou AMD. Comptez une demi-minute par page.
 
+## Configuration minimale
+
+| | Minimum | Conseillé |
+|---|---|---|
+| Système | Windows 10 à jour ou Windows 11 ; Linux sorti depuis 2022 (Ubuntu 22.04, Debian 12, Fedora…) | |
+| Processeur | Intel ou AMD, 64 bits, 2 cœurs | 4 cœurs |
+| Mémoire vive | 4 Go | 8 Go |
+| Disque | 600 Mo, ou 1,3 Go avec les paroles | |
+| Écran | 1024 × 768 | 1440 × 900 |
+| Internet | à l'installation et à la première utilisation | |
+
+Il n'y a pas de version pour Mac, ni pour les processeurs ARM. Aucune carte graphique n'est nécessaire.
+
+Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ 3 minutes d'analyse, et une page de
+partition une demi-minute.
+
 ## Installer
 
-Il n'y a rien à installer ni à compiler. Téléchargez l'archive de votre système sur la
-[page des versions](https://github.com/J-Dudek/chantepart/releases/latest).
+Tout se trouve sur la [page des versions](https://github.com/J-Dudek/chantepart/releases/latest). Il n'y a rien à
+compiler.
 
-- **Windows** : décompressez le `.zip` et lancez `Chantepart.exe`. Le programme n'est pas signé : Windows
-  peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
-  WebView2 est nécessaire ; il est déjà présent sur Windows 11 et sur les Windows 10 à jour.
-- **Linux** (Ubuntu 22.04, Debian 12, Fedora ou plus récent) : décompressez le `.tar.gz` et lancez
-  `Chantepart.AppImage`.
+| Système | Version installée | Version portable |
+|---|---|---|
+| Windows | `windows-x64-setup.exe` | `windows-x64-portable.zip` |
+| Ubuntu, Debian, Mint | `linux-x64.deb` | `linux-x64-portable.tar.gz` |
+| Fedora | `linux-x64.rpm` | `linux-x64-portable.tar.gz` |
 
-Prévoyez 4 Go de mémoire vive libre. Sur un petit processeur à 2 cœurs, une chanson de 3 minutes demande environ
-3 minutes d'analyse.
+- **Version installée** : elle a sa place dans le menu, ouvre les projets `.chantepart` d'un double-clic et se met
+  à jour elle-même. Sous Windows, elle s'installe sans droits d'administrateur. Sous Linux, ouvrez le paquet, ou
+  tapez `sudo apt install ./Chantepart-….deb` (`sudo dnf install ./Chantepart-….rpm` sur Fedora).
+- **Version portable** : décompressez l'archive où vous voulez, sur une clé USB par exemple, et lancez
+  `Chantepart.exe` ou `Chantepart.AppImage`.
+
+Le programme n'est pas signé auprès de Microsoft : Windows peut afficher un avertissement (« Informations
+complémentaires », puis « Exécuter quand même »). WebView2 est nécessaire ; il est déjà présent sur Windows 11 et
+sur les Windows 10 à jour, et l'installeur l'ajoute s'il manque.
+
+**Mises à jour.** À chaque lancement, l'application demande à GitHub s'il existe une version plus récente, et vous la
+propose. La version installée la télécharge, vérifie sa signature, l'installe et se rouvre ; sous Linux, le système
+demande votre mot de passe. La version portable ouvre la page de téléchargement : remplacez le programme, et
+gardez le dossier `donnees-chantepart`. Rien d'autre n'est envoyé, et la case au bas de l'accueil coupe cette
+recherche.
+
+**Désinstaller.** Passez par les paramètres de Windows, ou par `sudo apt remove chantepart` (`sudo dnf remove
+chantepart`). Vos projets restent. Les modèles et les réglages aussi : sous Windows, la désinstallation propose
+de les effacer ; sous Linux, supprimez `~/.local/share/fr.byj6n.chantepart`. Une version portable s'efface avec son
+dossier.
 
 Au premier morceau, l'application télécharge ses deux modèles d'analyse (112 Mo) ; à la première partition, le
 moteur de lecture (116 Mo). Leur empreinte est vérifiée. Sur un poste sans accès à GitHub, ces fichiers peuvent
 être importés à la main.
 
-**Données.** Tant que `portable.txt` est à côté du programme, tout est rangé dans `donnees-chantepart`, au
-même endroit. Sous Linux, ce dossier est déjà à côté de l'AppImage ; sans lui, tout irait dans votre dossier
-personnel.
+**Données.** La version portable range tout dans `donnees-chantepart`, à côté d'elle, tant que `portable.txt`
+(Windows) ou ce dossier (Linux) s'y trouve. La version installée utilise votre dossier personnel.
 
 **Langue.** L'application suit la langue du système : le français s'il est en français, l'anglais sinon. Un
 menu, sur l'accueil et au bas des réglages, permet d'en changer à tout moment ; ce choix est retenu.
@@ -203,14 +236,14 @@ npm --prefix apps/desktop ci
 npm --prefix apps/desktop run tauri dev    # lance l'application (Ctrl+C pour l'arrêter)
 ```
 
-Tests et version portable (sous Linux, celle-ci demande aussi `gstreamer1.0-plugins-good`,
-`gstreamer1.0-pulseaudio` et `gstreamer1.0-alsa`) :
+Tests et paquets (sous Linux, ceux-ci demandent aussi `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio`,
+`gstreamer1.0-alsa` et `rpm`) :
 
 ```sh
 npm --prefix apps/desktop test
 npm --prefix apps/desktop run e2e   # la première fois : (cd apps/desktop && npx playwright install chromium)
 cargo test --workspace
-./scripts/portable.sh linux         # résultat dans portable/
+./scripts/paquets.sh linux          # versions portable et installables, dans paquets/
 ```
 
 En ligne de commande :
@@ -224,7 +257,24 @@ cargo run --release -p chantepart-cli -- lire page1.jpg page2.jpg -o sortie
 
 Les messages et les partitions sont dans la langue du système ; `--langue fr` ou `--langue en` l'impose.
 
-Pousser une étiquette `v1.2.3` publie les versions Windows et Linux avec leurs empreintes.
+### Publier une version
+
+1. Changez `version` dans `Cargo.toml`, lancez `cargo check` et validez.
+2. Poussez l'étiquette du même numéro : `git tag v1.2.3 && git push origin v1.2.3`.
+
+La CI construit les paquets, les essaie (installation, mise à jour, désinstallation), les signe et les publie. Les
+applications installées proposent alors cette version.
+
+La première fois, il faut créer la clé qui signe les mises à jour. Gardez-en une copie en lieu sûr : sans elle, les
+applications déjà installées refuseraient toute nouvelle version.
+
+```sh
+cd apps/desktop
+npx tauri signer generate -w ~/.tauri/chantepart.key      # choisissez un mot de passe
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/chantepart.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+gh variable set CHANTEPART_CLE_PUBLIQUE < ~/.tauri/chantepart.key.pub
+```
 
 ## Sécurité
 
@@ -232,6 +282,7 @@ Pousser une étiquette `v1.2.3` publie les versions Windows et Linux avec leurs 
   désignés par l'utilisateur.
 - Politique de contenu stricte ; aucune page extérieure ne peut être affichée.
 - Modèles et bibliothèques téléchargés en HTTPS et vérifiés par empreinte SHA-256.
+- Mises à jour signées : l'application refuse un paquet sans signature, ou signé pour un autre numéro de version.
 - La CI recherche les failles connues à chaque modification et chaque semaine.
 
 ## Licences et droits

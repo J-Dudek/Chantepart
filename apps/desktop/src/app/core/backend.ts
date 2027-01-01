@@ -19,6 +19,7 @@ import {
   Picked,
   Playing,
   Progress,
+  Release,
   Score,
   ScoreFormat,
   Settings,
@@ -38,6 +39,25 @@ export class Backend {
   /** Langue des fenêtres de fichiers, des partitions et des prochains lancements. */
   setLanguage(lang: Lang): Promise<void> {
     return invoke('set_language', { lang });
+  }
+
+  /** Version plus récente, s'il y en a une. */
+  findUpdate(): Promise<Release | null> {
+    return invoke('find_update');
+  }
+
+  /** Installe la nouvelle version ; l'application se relance ensuite. */
+  installUpdate(): Promise<void> {
+    return invoke('install_update');
+  }
+
+  openDownloads(): Promise<void> {
+    return invoke('open_downloads');
+  }
+
+  /** Chercher ou non une mise à jour à chaque lancement. */
+  setUpdates(enabled: boolean): Promise<void> {
+    return invoke('set_updates', { enabled });
   }
 
   installModels(): Promise<ModelInfo[]> {

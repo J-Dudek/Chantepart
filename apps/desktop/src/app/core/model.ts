@@ -134,6 +134,15 @@ export interface Bootstrap {
   pending: boolean;
   /** Titre d'un travail interrompu par l'arrêt de l'application. */
   interrupted: string | null;
+  /** Chercher une mise à jour à chaque lancement. */
+  updates: boolean;
+}
+
+/** Version plus récente de l'application. */
+export interface Release {
+  version: string;
+  /** L'application sait l'installer elle-même. */
+  automatic: boolean;
 }
 
 export interface Session {
@@ -260,7 +269,8 @@ export type Stage =
   | 'clean'
   | 'read'
   | 'reread'
-  | 'check';
+  | 'check'
+  | 'install';
 
 export interface Progress {
   stage: Stage;

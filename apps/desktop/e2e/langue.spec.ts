@@ -88,7 +88,8 @@ test.describe('sur un ordinateur en anglais', () => {
   test.use({ locale: 'en-US', contextOptions: { reducedMotion: 'reduce' } });
 
   test('accueil', async ({ page }) => {
-    await fakeEngine(page, { interrupted: '' });
+    await fakeEngine(page, { interrupted: '', release: { version: '0.2.0', automatic: true } });
+    await expect(page.getByRole('heading', { name: 'Version 0.2.0 is available' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Resume “Untitled”?' })).toBeVisible();
     await inEnglish(page);
   });

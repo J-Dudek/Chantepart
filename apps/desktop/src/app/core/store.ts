@@ -25,6 +25,7 @@ import { I18n } from './i18n/i18n';
 import { Messages } from './messages';
 import { Player } from './player';
 import { Desk } from './sheet/desk';
+import { Updates } from './updates';
 
 export type Phase = 'loading' | 'setup' | 'home' | 'working' | 'editor' | 'sheet';
 
@@ -52,6 +53,7 @@ export class Store {
   private readonly messages = inject(Messages);
   private readonly i18n = inject(I18n);
   private readonly desk = inject(Desk);
+  private readonly updates = inject(Updates);
 
   readonly phase = signal<Phase>('loading');
   readonly version = signal('');
@@ -168,6 +170,7 @@ export class Store {
       ]);
       this.phase.set('home');
       this.interrupted.set(boot.interrupted);
+      void this.updates.start(boot.updates);
       if (boot.pending) {
         await this.work('home', async () => {
           const opened = await this.backend.resume();
@@ -199,6 +202,14 @@ export class Store {
     } catch (error) {
       this.messages.fail(error);
     }
+  }
+
+  /** Installe la nouvelle version. L'application se ferme, puis se rouvre. */
+  async update(): Promise<void> {
+    await this.work('home', async () => {
+      await this.backend.installUpdate();
+      this.updates.later();
+    });
   }
 
   // --- Modèles -------------------------------------------------------------

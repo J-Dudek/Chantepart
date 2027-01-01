@@ -217,6 +217,7 @@ fn stage_name(stage: Stage) -> Text<&'static str> {
         Stage::Read => ("Lecture des notes", "Note reading"),
         Stage::Reread => ("Relecture", "Second reading"),
         Stage::Check => ("Vérification", "Checking"),
+        Stage::Install => ("Installation", "Installation"),
     };
     Text { fr, en }
 }

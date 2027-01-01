@@ -22,6 +22,8 @@ pub enum Stage {
     Reread,
     /// Contrôle de la musique lue.
     Check,
+    /// Mise à jour de l'application.
+    Install,
 }
 
 /// Suivi d'un traitement long : progression et annulation.

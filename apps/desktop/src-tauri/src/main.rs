@@ -3,11 +3,13 @@
 mod commands;
 mod failure;
 mod paths;
+mod preferences;
 mod recorder;
 mod recovery;
 mod scores;
 mod state;
 mod system;
+mod updates;
 
 use tauri::{
     DragDropEvent, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
@@ -15,14 +17,15 @@ use tauri::{
 
 use state::AppState;
 
-/// Relance l'AppImage avec un affichage qui ne dépend pas des bibliothèques graphiques du
-/// système : sans cela, la fenêtre reste vide là où `libGLESv2` manque.
+/// Relance l'application avec un affichage qui ne dépend pas des bibliothèques graphiques du
+/// système : sans cela, la fenêtre reste vide là où `libGLESv2` manque, ou avec certains pilotes
+/// NVIDIA.
 #[cfg(target_os = "linux")]
 fn choose_renderer() {
     use std::os::unix::process::CommandExt;
 
     const PLAIN: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
-    if std::env::var_os("APPDIR").is_none() || std::env::var_os(PLAIN).is_some() {
+    if std::env::var_os(PLAIN).is_some() {
         return;
     }
     if let Ok(program) = std::env::current_exe() {
@@ -40,6 +43,7 @@ fn main() {
     choose_renderer();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data = paths::data_dir(app.handle())?;
             let state = AppState::new(&data);
@@ -124,6 +128,10 @@ fn main() {
             scores::follow_part,
             scores::perform_part,
             scores::export_scores,
+            updates::find_update,
+            updates::install_update,
+            updates::open_downloads,
+            updates::set_updates,
         ])
         .build(tauri::generate_context!())
         .expect("démarrage de Chantepart")

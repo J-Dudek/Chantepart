@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { I18n } from '../core/i18n/i18n';
 import { Store } from '../core/store';
 import { clock } from '../core/timing';
+import { Updates } from '../core/updates';
 import { Language } from './language';
 
 @Component({
@@ -17,8 +18,29 @@ import { Language } from './language';
         <p>{{ t().home.tagline }}</p>
       </header>
 
+      @if (!store.picked() && !store.recording() && updates.release(); as release) {
+        <section class="notice" aria-labelledby="release">
+          <h2 id="release">{{ t().updates.ready(release.version) }}</h2>
+          <p>{{ release.automatic ? t().updates.automatic : t().updates.byHand }}</p>
+          <div class="actions">
+            @if (release.automatic) {
+              <button type="button" class="j6n-btn" (click)="store.update()">
+                {{ t().updates.install }}
+              </button>
+            } @else {
+              <button type="button" class="j6n-btn" (click)="updates.openDownloads()">
+                {{ t().updates.page }}
+              </button>
+            }
+            <button type="button" class="j6n-btn j6n-btn--ghost" (click)="updates.later()">
+              {{ t().updates.later }}
+            </button>
+          </div>
+        </section>
+      }
+
       @if (store.interrupted() !== null) {
-        <section class="interrupted" aria-labelledby="interrupted">
+        <section class="notice" aria-labelledby="interrupted">
           <h2 id="interrupted">{{ t().home.resume(store.interrupted() || t().untitled) }}</h2>
           <p>{{ t().home.resumeText }}</p>
           <div class="actions">
@@ -147,7 +169,26 @@ import { Language } from './language';
 
       <footer>
         <p>{{ t().home.legal }}</p>
-        <p>{{ t().home.version(store.version()) }}</p>
+        <p class="version">
+          {{ t().home.version(store.version()) }}
+          <button
+            type="button"
+            class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+            [disabled]="updates.looking()"
+            (click)="updates.look()"
+          >
+            {{ t().updates.look }}
+          </button>
+          <label class="j6n-check">
+            <input
+              #atLaunch
+              type="checkbox"
+              [checked]="updates.atLaunch()"
+              (change)="updates.remember(atLaunch.checked)"
+            />
+            {{ t().updates.atLaunch }}
+          </label>
+        </p>
       </footer>
     </main>
   `,
@@ -227,12 +268,12 @@ import { Language } from './language';
     .j6n-upload p {
       margin: 0;
     }
-    .interrupted {
+    .notice {
       padding: var(--j6n-space-4) var(--j6n-space-5);
       border-radius: var(--j6n-radius-lg);
       background: var(--j6n-accent-soft);
     }
-    .interrupted h2 {
+    .notice h2 {
       margin-top: 0;
     }
     .choices {
@@ -295,10 +336,20 @@ import { Language } from './language';
     footer p {
       margin: 0 0 var(--j6n-space-1);
     }
+    .version {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--j6n-space-1) var(--j6n-space-3);
+    }
+    .version .j6n-check {
+      font-size: inherit;
+    }
   `,
 })
 export class Home {
   protected readonly store = inject(Store);
+  protected readonly updates = inject(Updates);
   protected readonly t = inject(I18n).t;
   protected readonly clock = clock;
   /** Niveau en décibels ramené de 0 à 100, plus parlant que la crête brute. */

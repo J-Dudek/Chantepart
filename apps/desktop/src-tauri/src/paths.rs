@@ -39,6 +39,11 @@ fn program_dir() -> std::io::Result<PathBuf> {
     Ok(program.parent().map(Path::to_path_buf).unwrap_or_default())
 }
 
+/// L'application range ses données à côté d'elle, sans rien installer.
+pub fn is_portable() -> bool {
+    program_dir().is_ok_and(|dir| portable_dir(&dir).is_some())
+}
+
 fn portable_dir(program: &Path) -> Option<PathBuf> {
     let dir = program.join(PORTABLE_DIR);
     (dir.is_dir() || program.join(MARKER).is_file()).then_some(dir)

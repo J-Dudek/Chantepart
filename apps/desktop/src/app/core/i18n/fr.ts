@@ -85,6 +85,21 @@ export const fr = {
     version: (number: string): string => `Version ${number}`,
   },
 
+  updates: {
+    ready: (version: string): string => `La version ${version} est disponible`,
+    automatic:
+      'Chantepart la télécharge, se ferme puis se rouvre. Vos projets et vos réglages ne changent pas.',
+    byHand:
+      'Téléchargez-la et remplacez l’application. Gardez le dossier « donnees-chantepart » : il contient vos ' +
+      'modèles et vos réglages.',
+    install: 'Mettre à jour',
+    page: 'Ouvrir la page de téléchargement',
+    later: 'Plus tard',
+    look: 'Chercher une mise à jour',
+    atLaunch: 'La chercher à chaque lancement',
+    latest: 'Vous avez la dernière version.',
+  },
+
   setup: {
     song: 'Une étape avant le premier morceau',
     songText: (size: number): string =>
@@ -122,6 +137,7 @@ export const fr = {
       read: 'Lecture des notes',
       reread: 'Relecture des mesures douteuses',
       check: 'Vérification',
+      install: 'Installation',
     } satisfies Record<Stage, string>,
   },
 

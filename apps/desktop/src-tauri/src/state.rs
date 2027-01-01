@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use chantepart_core::models::Models;
-use chantepart_core::project::{Project, Sounds, write_atomic};
+use chantepart_core::project::{Project, Sounds};
 use chantepart_core::{Lang, text};
 use chantepart_sheets::engine::Engine;
 use chantepart_sheets::sheet::{self, Sheet};
@@ -13,6 +13,7 @@ use chantepart_sheets::source;
 use serde::Serialize;
 
 use crate::failure::{Answer, Failure};
+use crate::preferences::Preferences;
 use crate::recorder::Recorder;
 use crate::recovery::Recovery;
 
@@ -27,9 +28,11 @@ pub struct AppState {
     pub recovery: Recovery,
     /// Réserve le dossier de travail tant que l'application est ouverte.
     _place: Option<File>,
+    /// Rang de cette fenêtre, et dossier où chacune réserve le sien.
+    rank: u32,
+    locks: PathBuf,
     busy: AtomicBool,
-    /// Retient la langue choisie.
-    language: PathBuf,
+    pub preferences: Preferences,
     lang: Mutex<Lang>,
     inner: Mutex<Inner>,
 }
@@ -89,6 +92,10 @@ pub const AUDIO_EXTENSIONS: [&str; 11] = [
 ];
 pub const PROJECT_EXTENSION: &str = "chantepart";
 
+/// Nombre de fenêtres qui peuvent travailler ensemble, et dossier de leurs réservations.
+const WINDOWS: u32 = 9;
+const LOCKS: &str = "verrous";
+
 impl AppState {
     pub fn new(data: &Path) -> Self {
         let (rank, place) = reserve(data);
@@ -100,8 +107,10 @@ impl AppState {
             cancel: Arc::default(),
             recovery: Recovery::new(data.join(own("reprise", rank))),
             _place: place,
+            rank,
+            locks: data.join(LOCKS),
             busy: AtomicBool::new(false),
-            language: data.join("langue.txt"),
+            preferences: Preferences::new(data),
             lang: Mutex::default(),
             inner: Mutex::default(),
         }
@@ -118,8 +127,8 @@ impl AppState {
 
     /// Langue au lancement : celle qui a été choisie, sinon celle du système (`locale`).
     pub fn greet(&self, locale: &str) -> Lang {
-        let chosen = std::fs::read_to_string(&self.language).ok();
-        let lang = Lang::of(chosen.as_deref().unwrap_or(locale).trim());
+        let chosen = self.preferences.read().lang;
+        let lang = chosen.unwrap_or_else(|| Lang::of(locale));
         self.speak(lang);
         lang
     }
@@ -127,8 +136,14 @@ impl AppState {
     /// Change de langue, et la retient pour les prochains lancements.
     pub fn choose(&self, lang: Lang) {
         self.speak(lang);
-        // Un dossier en lecture seule n'empêche pas de changer pour cette fois.
-        let _ = write_atomic(&self.language, lang.code().as_bytes());
+        self.preferences.change(|c| c.lang = Some(lang));
+    }
+
+    /// Vrai si aucune autre fenêtre n'est ouverte sur les mêmes données.
+    pub fn is_alone(&self) -> bool {
+        (1..=WINDOWS).filter(|rank| *rank != self.rank).all(|rank| {
+            File::open(self.locks.join(rank.to_string())).map_or(true, |f| f.try_lock().is_ok())
+        })
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -212,8 +227,7 @@ fn own(name: &str, rank: u32) -> String {
 /// Réserve un dossier de travail : deux fenêtres ouvertes ensemble n'écrivent pas au même endroit.
 /// Un travail interrompu passe d'abord.
 fn reserve(data: &Path) -> (u32, Option<File>) {
-    const WINDOWS: u32 = 9;
-    let locks = data.join("verrous");
+    let locks = data.join(LOCKS);
     let _ = std::fs::create_dir_all(&locks);
     let lock = |rank: u32| {
         let file = File::create(locks.join(rank.to_string())).ok()?;

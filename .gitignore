@@ -8,7 +8,8 @@ dist/
 *.part
 /apps/desktop/src-tauri/gen/
 /apps/desktop/src-tauri/lib/
-/portable/
+/paquets/
+/essai-maj/
 test-results/
 PLAN.md
 CLAUDE.md
