@@ -82,7 +82,8 @@ portable() {
 installed() {
   case "$package" in
     *.deb) dpkg-query -W -f '${Version}' chantepart 2>/dev/null || true ;;
-    *) rpm -q --qf '%{VERSION}' chantepart 2>/dev/null || true ;;
+    # rpm écrit « n'est pas installé » là où l'on attend la version.
+    *) ! rpm -q chantepart >/dev/null 2>&1 || rpm -q --qf '%{VERSION}' chantepart ;;
   esac
 }
 
