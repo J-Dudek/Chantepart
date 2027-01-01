@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/chantepart-core",
+    "crates/chantepart-sheets",
+    "crates/chantepart-cli",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+authors = ["Julien Dudek"]
+repository = "https://github.com/J-Dudek/chantepart"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Le traitement du signal est inutilisable sans optimisation, même en développement.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.chantepart-sheets]
+opt-level = 2
+
+[profile.dev.package.chantepart-core]
+opt-level = 2
+# Optimisation et compilation incrémentale se combinent mal avec certaines versions de
+# Rust : le cache finit par produire des « undefined hidden symbol » à l'édition de liens.
+incremental = false

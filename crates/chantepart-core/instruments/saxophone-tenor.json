@@ -1,0 +1,29 @@
+{
+  "id": "saxophone-tenor",
+  "name": { "fr": "Saxophone ténor", "en": "Tenor saxophone" },
+  "family": { "fr": "Saxophones", "en": "Saxophones" },
+  "aliases": ["saxophone tenor", "sax tenor", "saxo tenor", "tenor sax", "tenor saxophone", "tenor"],
+  "transposition": 14,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [62, 79],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [60, 84],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [58, 89],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 71,
+  "breath": true,
+  "sound": {
+    "bank": "saxophone",
+    "shift": -5,
+    "program": 66
+  }
+}

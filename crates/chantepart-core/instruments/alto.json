@@ -1,0 +1,29 @@
+{
+  "id": "alto",
+  "name": { "fr": "Alto", "en": "Viola" },
+  "family": { "fr": "Cordes", "en": "Strings" },
+  "aliases": ["alto a cordes", "viola", "vla"],
+  "transposition": 0,
+  "clef": "C3",
+  "levels": {
+    "beginner": {
+      "range": [50, 74],
+      "maxAccidentals": 2
+    },
+    "intermediate": {
+      "range": [48, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [48, 86],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 64,
+  "breath": false,
+  "sound": {
+    "bank": "alto",
+    "shift": 0,
+    "program": 41
+  }
+}

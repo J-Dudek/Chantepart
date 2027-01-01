@@ -1,0 +1,29 @@
+{
+  "id": "saxophone-soprano",
+  "name": { "fr": "Saxophone soprano", "en": "Soprano saxophone" },
+  "family": { "fr": "Saxophones", "en": "Saxophones" },
+  "aliases": ["saxophone soprano", "sax soprano", "saxo soprano", "soprano sax", "soprano saxophone"],
+  "transposition": 2,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [62, 79],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [60, 84],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [58, 89],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 71,
+  "breath": true,
+  "sound": {
+    "bank": "saxophone",
+    "shift": 7,
+    "program": 64
+  }
+}

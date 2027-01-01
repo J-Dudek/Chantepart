@@ -1,0 +1,29 @@
+{
+  "id": "euphonium",
+  "name": { "fr": "Euphonium (clé de fa)", "en": "Euphonium (bass clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["euphonium", "euph", "euphonium cle de fa", "euphonium bass clef"],
+  "transposition": 0,
+  "clef": "F4",
+  "levels": {
+    "beginner": {
+      "range": [46, 58],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [43, 65],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [40, 70],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 54,
+  "breath": true,
+  "sound": {
+    "bank": "tuba",
+    "shift": 11,
+    "program": 58
+  }
+}

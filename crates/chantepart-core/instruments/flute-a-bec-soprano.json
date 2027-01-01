@@ -1,0 +1,29 @@
+{
+  "id": "flute-a-bec-soprano",
+  "name": { "fr": "Flûte à bec soprano", "en": "Soprano recorder" },
+  "family": { "fr": "Flûtes", "en": "Flutes" },
+  "aliases": ["flute a bec", "recorder"],
+  "transposition": -12,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 74],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [60, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [60, 86],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 70,
+  "breath": true,
+  "sound": {
+    "bank": "flute-droite",
+    "shift": 0,
+    "program": 74
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "clarinette-basse",
+  "name": { "fr": "Clarinette basse", "en": "Bass clarinet" },
+  "family": { "fr": "Clarinettes", "en": "Clarinets" },
+  "aliases": ["clarinette basse", "bass clarinet"],
+  "transposition": 14,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [52, 69],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [52, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [51, 87],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 62,
+  "breath": true,
+  "sound": {
+    "bank": "clarinette",
+    "shift": -12,
+    "program": 71
+  }
+}

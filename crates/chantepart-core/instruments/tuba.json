@@ -1,0 +1,29 @@
+{
+  "id": "tuba",
+  "name": { "fr": "Tuba", "en": "Tuba" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["tuba", "contrebasse", "basse", "bass", "tb"],
+  "transposition": 0,
+  "clef": "F4",
+  "levels": {
+    "beginner": {
+      "range": [34, 46],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [31, 53],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [28, 58],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 41,
+  "breath": true,
+  "sound": {
+    "bank": "tuba",
+    "shift": 0,
+    "program": 58
+  }
+}

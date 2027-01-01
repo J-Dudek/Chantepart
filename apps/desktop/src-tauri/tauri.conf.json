@@ -1,0 +1,78 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Chantepart",
+  "identifier": "fr.byj6n.chantepart",
+  "build": {
+    "beforeDevCommand": "npm start",
+    "devUrl": "http://localhost:4200",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist/desktop/browser"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/J-Dudek/chantepart/releases/latest/download/versions.json"],
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "deb", "rpm", "nsis"],
+    "category": "Music",
+    "publisher": "Julien Dudek",
+    "homepage": "https://github.com/J-Dudek/chantepart",
+    "shortDescription": "Du chant ou du papier à la partition (from a song or paper to sheet music)",
+    "longDescription": "Transforme le chant d'un morceau, ou une partition imprimée, en partition pour votre instrument et votre niveau.\nTurns the vocals of a song, or a printed score, into sheet music for your instrument and your level.",
+    "copyright": "© 2026 Julien Dudek",
+    "resources": {
+      "lib/": "lib/",
+      "../../../LICENSE": "LICENCE.txt",
+      "../../../LICENCES-TIERCES.md": "LICENCES-TIERCES.md",
+      "../../../THIRD-PARTY-LICENSES.md": "THIRD-PARTY-LICENSES.md"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["chantepart"],
+        "name": "Chantepart.Projet",
+        "description": "Projet Chantepart",
+        "mimeType": "application/x-chantepart",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": { "languages": ["English", "French"] }
+    },
+    "linux": {
+      "deb": {
+        "section": "sound",
+        "depends": [
+          "libasound2 | libasound2t64",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-pulseaudio",
+          "gstreamer1.0-alsa",
+          "pkexec | policykit-1"
+        ],
+        "files": { "/usr/share/mime/packages/chantepart.xml": "linux/chantepart.xml" }
+      },
+      "rpm": {
+        "depends": ["libasound.so.2()(64bit)", "gstreamer1-plugins-good", "polkit"],
+        "files": { "/usr/share/mime/packages/chantepart.xml": "linux/chantepart.xml" }
+      },
+      "appimage": {
+        "bundleMediaFramework": true,
+        "files": {
+          "/usr/lib/gstreamer-1.0/libgstalsa.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstalsa.so",
+          "/usr/lib/gstreamer-1.0/libgstpulseaudio.so": "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstpulseaudio.so"
+        }
+      }
+    },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.icns"]
+  }
+}

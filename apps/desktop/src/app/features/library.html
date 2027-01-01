@@ -1,0 +1,184 @@
+<header class="top">
+  <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.closeLibrary()">
+    {{ t().editing.home }}
+  </button>
+  <h1>{{ t().library.title }}</h1>
+  <app-language />
+</header>
+
+<main>
+  <section class="player" aria-labelledby="player">
+    <h2 id="player">{{ t().library.player }}</h2>
+    <div class="fields">
+      <div class="j6n-field">
+        <label class="j6n-label" for="player-instrument">{{ t().song.instrument }}</label>
+        <select id="player-instrument" class="j6n-select" (change)="playInstrument(value($event))">
+          <option value="" [selected]="!library.player()">{{ t().library.noPlayer }}</option>
+          @for (family of store.families(); track family.name) {
+            <optgroup [label]="family.name">
+              @for (instrument of family.instruments; track instrument.id) {
+                <option [value]="instrument.id" [selected]="instrument.id === library.player()?.instrument">
+                  {{ instrument.name }}
+                </option>
+              }
+            </optgroup>
+          }
+        </select>
+      </div>
+      <div class="j6n-field">
+        <label class="j6n-label" for="player-desk">{{ t().library.desk }}</label>
+        <select
+          id="player-desk"
+          class="j6n-select"
+          [disabled]="!library.player()"
+          (change)="playDesk(value($event))"
+        >
+          <option value="" [selected]="!library.player()?.desk">{{ t().library.noDesk }}</option>
+          @for (desk of desks; track desk) {
+            <option [value]="desk" [selected]="desk === library.player()?.desk">{{ desk }}</option>
+          }
+        </select>
+      </div>
+      <div class="j6n-field">
+        <label class="j6n-label" for="paper">{{ t().library.paper }}</label>
+        <select id="paper" class="j6n-select" (change)="library.paper.set($any(value($event)))">
+          @for (paper of papers; track paper) {
+            <option [value]="paper" [selected]="paper === library.paper()">
+              {{ t().ensemble.papers[paper] }}
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+    <p class="j6n-muted">{{ t().library.playerHint }}</p>
+  </section>
+
+  <h2>{{ t().library.pieces(library.pieces().length) }}</h2>
+
+  @if (library.pieces().length) {
+    <div class="j6n-field search">
+      <label class="j6n-label" for="search">{{ t().library.search }}</label>
+      <input
+        id="search"
+        class="j6n-input"
+        type="search"
+        [value]="library.search()"
+        (input)="library.search.set(value($event))"
+      />
+    </div>
+    <p class="j6n-sr-only" role="status">{{ t().library.found(library.found().length) }}</p>
+    @if (!library.found().length) {
+      <p class="j6n-muted">{{ t().library.nothing }}</p>
+    }
+    <ul class="pieces">
+      @for (piece of library.found(); track piece.file) {
+        <li>
+          <details name="piece">
+            <summary>
+              <span class="title">{{ piece.title || t().untitled }}</span>
+              <span class="j6n-muted">{{ authors(piece) }}</span>
+              <span class="j6n-badge">{{ t().library.parts(piece.parts.length) }}</span>
+            </summary>
+            @for (group of groups(piece); track group.instrument) {
+              <section class="group">
+                <h3>
+                  {{ library.name(group.instrument, t().library.others) }}
+                  @if (group.mine) {
+                    <span class="j6n-badge j6n-badge--success">{{ t().library.mine }}</span>
+                  }
+                </h3>
+                <ul>
+                  @for (item of group.voices; track item.rank) {
+                    <li>
+                      <span [class.own]="isMine(piece, item.rank)">{{ label(item.voice, item.rank) }}</span>
+                      <button
+                        type="button"
+                        class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+                        [attr.aria-label]="t().library.partPdf(label(item.voice, item.rank))"
+                        [disabled]="messages.busy()"
+                        (click)="library.export(piece, [item.rank], 'pdf')"
+                      >
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+                        [attr.aria-label]="t().library.partXml(label(item.voice, item.rank))"
+                        [disabled]="messages.busy()"
+                        (click)="library.export(piece, [item.rank], 'musicXml')"
+                      >
+                        MusicXML
+                      </button>
+                    </li>
+                  }
+                </ul>
+                @if (group.voices.length > 1) {
+                  <button
+                    type="button"
+                    class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+                    [disabled]="messages.busy()"
+                    (click)="library.export(piece, ranks(group), 'pdf')"
+                  >
+                    {{ t().library.voicesPdf(group.voices.length) }}
+                  </button>
+                }
+              </section>
+            }
+            <div class="actions">
+              <button
+                type="button"
+                class="j6n-btn j6n-btn--sm"
+                [disabled]="messages.busy()"
+                (click)="store.openPiece(piece.file)"
+              >
+                {{ t().library.openPiece }}
+              </button>
+              @if (piece.parts.length > 1) {
+                <button
+                  type="button"
+                  class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+                  [disabled]="messages.busy()"
+                  (click)="library.export(piece, all(piece), 'pdf')"
+                >
+                  {{ t().library.allPdf(piece.parts.length) }}
+                </button>
+                <button
+                  type="button"
+                  class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+                  [disabled]="messages.busy()"
+                  (click)="library.export(piece, all(piece), 'musicXml')"
+                >
+                  {{ t().library.allXml(piece.parts.length) }}
+                </button>
+              }
+              <button
+                type="button"
+                class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+                [disabled]="messages.busy()"
+                (click)="library.remove(piece)"
+              >
+                {{ t().library.removeFrom }}
+              </button>
+            </div>
+          </details>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="empty">{{ t().library.empty }}</p>
+  }
+
+  <footer>
+    <span
+      >{{ t().library.folder }} <span class="j6n-mono">{{ library.folder() }}</span></span
+    >
+    <button
+      type="button"
+      class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+      [disabled]="messages.busy()"
+      (click)="library.chooseFolder()"
+    >
+      {{ t().library.changeFolder }}
+    </button>
+  </footer>
+</main>

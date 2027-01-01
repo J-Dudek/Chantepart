@@ -1,0 +1,21 @@
+/target/
+node_modules/
+dist/
+.angular/
+/models/
+*.onnx
+!crates/chantepart-core/modeles/basic-pitch.onnx
+*.part
+/apps/desktop/src-tauri/gen/
+/apps/desktop/src-tauri/lib/
+/paquets/
+/essai-maj/
+test-results/
+
+# À la racine, seuls ces documents sont publiés : le reste est fait de notes de travail.
+/*.md
+!/README*.md
+!/CONTRIBUTING*.md
+!/SECURITY.md
+!/LICENCES-TIERCES.md
+!/THIRD-PARTY-LICENSES.md

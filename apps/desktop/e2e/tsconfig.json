@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "resolveJsonModule": true
+  },
+  "files": [],
+  "include": ["*.ts", "../playwright.config.ts"],
+  "references": []
+}

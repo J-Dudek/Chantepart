@@ -1,0 +1,24 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--j6n-bg);
+  color: var(--j6n-text);
+  user-select: none;
+  /* Seuls les panneaux défilent, jamais la fenêtre. */
+  overflow: clip;
+}
+
+input,
+code {
+  user-select: text;
+}
+
+/* Le soulèvement au survol fait sortir le bouton de sous un pointeur posé sur son bord :
+   il retombe, remonte… et cette oscillation occupe le processeur sans fin. */
+.j6n-btn:hover {
+  transform: none;
+}

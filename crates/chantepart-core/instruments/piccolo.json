@@ -1,0 +1,29 @@
+{
+  "id": "piccolo",
+  "name": { "fr": "Piccolo", "en": "Piccolo" },
+  "family": { "fr": "Flûtes", "en": "Flutes" },
+  "aliases": ["piccolo", "petite flute", "picc", "flautino"],
+  "transposition": -12,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [64, 79],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [62, 86],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [62, 93],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 74,
+  "breath": true,
+  "sound": {
+    "bank": "flute",
+    "shift": 12,
+    "program": 72
+  }
+}

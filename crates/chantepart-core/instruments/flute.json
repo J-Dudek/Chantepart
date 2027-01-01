@@ -1,0 +1,29 @@
+{
+  "id": "flute",
+  "name": { "fr": "Flûte traversière", "en": "Flute" },
+  "family": { "fr": "Flûtes", "en": "Flutes" },
+  "aliases": ["flute", "flute traversiere", "flauto", "fl"],
+  "transposition": 0,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [64, 81],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [60, 88],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [60, 96],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 74,
+  "breath": true,
+  "sound": {
+    "bank": "flute",
+    "shift": 0,
+    "program": 73
+  }
+}

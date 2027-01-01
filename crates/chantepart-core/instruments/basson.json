@@ -1,0 +1,29 @@
+{
+  "id": "basson",
+  "name": { "fr": "Basson", "en": "Bassoon" },
+  "family": { "fr": "Bois", "en": "Woodwinds" },
+  "aliases": ["basson", "bassoon", "fagotto"],
+  "transposition": 0,
+  "clef": "F4",
+  "levels": {
+    "beginner": {
+      "range": [41, 58],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [36, 62],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [34, 69],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 50,
+  "breath": true,
+  "sound": {
+    "bank": "basson",
+    "shift": 0,
+    "program": 70
+  }
+}

@@ -1,0 +1,483 @@
+@let part = desk.part();
+@let facts = desk.facts();
+@let layout = desk.layout();
+
+<header class="top">
+  <h1 class="j6n-sr-only">{{ t().sheet.heading(part?.title ?? '') }}</h1>
+  <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.home()">
+    {{ store.origin() === 'library' ? t().library.back : t().editing.home }}
+  </button>
+  <div class="names">
+    <input
+      class="title"
+      type="text"
+      [attr.aria-label]="t().editing.title"
+      [placeholder]="t().editing.title"
+      maxlength="200"
+      [value]="part?.title ?? ''"
+      (change)="desk.rename('title', value($event))"
+    />
+    <input
+      class="artist"
+      type="text"
+      [attr.aria-label]="t().sheet.composer"
+      [placeholder]="t().sheet.composer"
+      maxlength="200"
+      [value]="part?.composer ?? ''"
+      (change)="desk.rename('composer', value($event))"
+    />
+  </div>
+  <div class="j6n-segmented" role="radiogroup" [attr.aria-label]="t().sheet.view">
+    <input
+      type="radio"
+      name="tab"
+      id="tab-notes"
+      [checked]="desk.tab() === 'notes'"
+      (change)="desk.tab.set('notes')"
+    />
+    <label for="tab-notes">{{ t().sheet.notes }}</label>
+    <input
+      type="radio"
+      name="tab"
+      id="tab-pages"
+      [checked]="desk.tab() === 'pages'"
+      (change)="desk.tab.set('pages')"
+    />
+    <label for="tab-pages">{{ t().sheet.pages }}</label>
+  </div>
+  @if (desk.dirty()) {
+    <span class="j6n-muted unsaved">{{ t().editing.unsaved }}</span>
+  }
+  <button
+    type="button"
+    class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+    [disabled]="messages.busy()"
+    (click)="desk.save()"
+  >
+    {{ t().editing.save }}
+  </button>
+  @if (!desk.shelved()) {
+    <button
+      type="button"
+      class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+      [disabled]="messages.busy()"
+      (click)="store.shelving.set(true)"
+    >
+      {{ t().library.shelve }}
+    </button>
+  }
+  <button type="button" class="j6n-btn j6n-btn--sm" popovertarget="export" [disabled]="messages.busy()">
+    {{ t().editing.export }}
+  </button>
+  <div #menu id="export" class="j6n-dropdown__menu" popover>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdf')">
+      {{ t().sheet.pdf(paper()) }}
+    </button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('musicXml')">
+      {{ t().editing.musicXml }}
+    </button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('midi')">{{ t().editing.midi }}</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('wav')">
+      {{ t().editing.wav }}
+    </button>
+    @if (desk.parts().length > 1) {
+      <button type="button" class="j6n-dropdown__item" (click)="export('pdf', true)">
+        {{ t().sheet.allPdf(desk.parts().length, paper()) }}
+      </button>
+      <button type="button" class="j6n-dropdown__item" (click)="export('musicXml', true)">
+        {{ t().sheet.allMusicXml(desk.parts().length) }}
+      </button>
+    }
+  </div>
+</header>
+
+<aside [attr.aria-label]="t().sheet.parts">
+  @if (desk.parts().length > 1) {
+    <nav [attr.aria-label]="t().sheet.choosePart">
+      <ul class="parts">
+        @for (item of desk.parts(); track $index) {
+          <li>
+            <button
+              type="button"
+              [attr.aria-current]="$index === desk.index() ? 'true' : null"
+              (click)="show($index)"
+            >
+              <span>{{ item.label || t().sheet.part($index + 1) }}</span>
+              @if (doubts(item); as count) {
+                <span class="j6n-badge j6n-badge--warning" [attr.aria-label]="t().sheet.doubts(count)">
+                  {{ count }}
+                </span>
+              }
+            </button>
+          </li>
+        }
+      </ul>
+    </nav>
+  }
+
+  @if (part) {
+    <div class="j6n-field">
+      <label class="j6n-label" for="label">{{ t().sheet.partName }}</label>
+      <input
+        id="label"
+        class="j6n-input"
+        type="text"
+        maxlength="80"
+        [value]="part.label"
+        (change)="desk.update({ label: value($event).trim() })"
+      />
+    </div>
+    @if (!part.percussion) {
+      <div class="j6n-field">
+        <label class="j6n-label" for="written">{{ t().sheet.writtenFor }}</label>
+        <select id="written" class="j6n-select" (change)="desk.update({ instrument: value($event) || null })">
+          <option value="" [selected]="!part.instrument">{{ t().sheet.unknown }}</option>
+          @for (family of store.families(); track family.name) {
+            <optgroup [label]="family.name">
+              @for (instrument of family.instruments; track instrument.id) {
+                <option [value]="instrument.id" [selected]="instrument.id === part.instrument">
+                  {{ instrument.name }}
+                </option>
+              }
+            </optgroup>
+          }
+        </select>
+      </div>
+      <button
+        type="button"
+        class="j6n-btn j6n-btn--secondary j6n-btn--sm"
+        [disabled]="!part.instrument || messages.busy()"
+        (click)="choosing.set(true)"
+      >
+        {{ t().sheet.version }}
+      </button>
+      @if (!part.instrument) {
+        <p class="notice">{{ t().sheet.versionHint }}</p>
+      }
+    }
+    <div class="j6n-field">
+      <label class="j6n-label" for="arranger">{{ t().sheet.arranger }}</label>
+      <input
+        id="arranger"
+        class="j6n-input"
+        type="text"
+        maxlength="200"
+        [value]="part.arranger"
+        (change)="desk.rename('arranger', value($event))"
+      />
+    </div>
+
+    @if (toCheck().length) {
+      <h2>{{ t().sheet.toCheck }}</h2>
+      <ul class="issues">
+        @for (issue of toCheck(); track $index) {
+          <li>
+            @if (issue.measure) {
+              <button type="button" (click)="visit(issue)">
+                <strong>{{ t().sheet.measure(issue.measure) }}</strong> {{ i18n.say(issue.text) }}
+              </button>
+            } @else {
+              <p>{{ i18n.say(issue.text) }}</p>
+            }
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="notice">{{ t().sheet.allRight }}</p>
+    }
+    @if (repaired().length) {
+      <details>
+        <summary>{{ t().sheet.repaired(repaired().length) }}</summary>
+        <ul class="issues">
+          @for (issue of repaired(); track $index) {
+            <li>
+              <button type="button" (click)="visit(issue)">
+                @if (issue.measure) {
+                  <strong>{{ t().sheet.measure(issue.measure) }}</strong>
+                }
+                {{ i18n.say(issue.text) }}
+              </button>
+            </li>
+          }
+        </ul>
+      </details>
+    }
+    @for (notice of desk.sheet()?.notices; track notice) {
+      <p class="notice">{{ i18n.say(notice) }}</p>
+    }
+    <button
+      type="button"
+      class="j6n-btn j6n-btn--ghost j6n-btn--sm"
+      [title]="t().sheet.replaceHint"
+      [disabled]="messages.busy()"
+      (click)="desk.replacePart()"
+    >
+      {{ t().sheet.replace }}
+    </button>
+    @if (desk.parts().length > 1) {
+      <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="desk.removePart()">
+        {{ t().sheet.removePart }}
+      </button>
+    }
+  }
+  <app-language />
+</aside>
+
+<main>
+  @if (desk.tab() === 'notes') {
+    <div class="tools" role="toolbar" [attr.aria-label]="t().editing.tools">
+      <button
+        type="button"
+        [title]="t().editing.undoHint"
+        [attr.aria-label]="t().editing.undo"
+        [disabled]="!desk.canUndo()"
+        (click)="desk.undo()"
+      >
+        ↶
+      </button>
+      <button
+        type="button"
+        [title]="t().editing.redoHint"
+        [attr.aria-label]="t().editing.redo"
+        [disabled]="!desk.canRedo()"
+        (click)="desk.redo()"
+      >
+        ↷
+      </button>
+      @if (facts) {
+        <span class="gap"></span>
+        <button
+          type="button"
+          [title]="t().sheet.higherHint"
+          [attr.aria-label]="t().sheet.higher"
+          [disabled]="!facts.pitch"
+          (click)="move(1)"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          [title]="t().sheet.lowerHint"
+          [attr.aria-label]="t().sheet.lower"
+          [disabled]="!facts.pitch"
+          (click)="move(-1)"
+        >
+          ↓
+        </button>
+        @for (sign of accidentals; track sign) {
+          <button
+            type="button"
+            [attr.aria-label]="t().music.accidentals[sign]"
+            [title]="t().music.accidentals[sign]"
+            [attr.aria-pressed]="facts.accidental === sign"
+            [disabled]="!facts.pitch"
+            (click)="alter(facts.accidental === sign ? null : sign)"
+          >
+            {{ accidentalSigns[sign] }}
+          </button>
+        }
+        <span class="gap"></span>
+        <label>
+          <span class="j6n-sr-only">{{ t().editing.duration }}</span>
+          <select (change)="resize($any(value($event)), facts.dots)">
+            @for (type of types; track type; let i = $index) {
+              <option [value]="type" [selected]="type === facts.type" [title]="t().sheet.figureKey(7 - i)">
+                {{ t().music.figures[type] }}
+              </option>
+            }
+            @if (!facts.type) {
+              <option selected disabled>{{ t().sheet.wholeMeasure }}</option>
+            }
+          </select>
+        </label>
+        <button
+          type="button"
+          [title]="t().sheet.dottedHint"
+          [attr.aria-pressed]="facts.dots > 0"
+          [disabled]="!facts.type"
+          (click)="dot()"
+        >
+          {{ t().sheet.dotted }}
+        </button>
+        <span class="gap"></span>
+        <button type="button" [title]="t().sheet.noteHint" (click)="insert('note')">
+          {{ t().sheet.note }}
+        </button>
+        <button type="button" [title]="t().sheet.restHint" (click)="insert('rest')">
+          {{ t().sheet.rest }}
+        </button>
+        <button
+          type="button"
+          [title]="t().sheet.chordHint"
+          [disabled]="!facts.pitch || facts.grace"
+          (click)="chord()"
+        >
+          {{ t().sheet.chord }}
+        </button>
+        <button type="button" [title]="t().sheet.removeHint" (click)="erase()">
+          {{ facts.pitch ? t().editing.erase : t().sheet.remove }}
+        </button>
+        <span class="gap"></span>
+        <button type="button" popovertarget="measure">{{ t().sheet.measure(facts.measure) }} ▾</button>
+        <div id="measure" class="j6n-dropdown__menu measure" popover>
+          @if (signature(); as own) {
+            <label>
+              {{ t().sheet.keyFrom }}
+              <select (change)="setKey(+value($event))">
+                @for (key of keys; track key) {
+                  <option [value]="key" [selected]="key === own.fifths">{{ t().music.key(key) }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              {{ t().sheet.timeFrom }}
+              <select (change)="setTime(value($event))">
+                @for (time of times(); track time) {
+                  <option [value]="time" [selected]="time === own.beats + '/' + own.beatType">
+                    {{ time }}
+                  </option>
+                }
+              </select>
+            </label>
+          }
+          @if (rests()) {
+            <label>
+              {{ t().sheet.rests }}
+              <input #count type="number" min="1" max="200" [value]="rests()" (change)="setRests(count)" />
+            </label>
+          }
+          <button type="button" class="j6n-dropdown__item" (click)="addMeasure()">
+            {{ t().sheet.addMeasure }}
+          </button>
+          <button type="button" class="j6n-dropdown__item" (click)="removeMeasure()">
+            {{ t().sheet.removeMeasure }}
+          </button>
+        </div>
+      } @else {
+        <span class="hint">{{ t().sheet.hint }}</span>
+      }
+    </div>
+    <div class="split" [class.compared]="hasOriginal() && comparing()">
+      <div class="scroll" tabindex="0" role="region" [attr.aria-label]="t().editing.scoreHint">
+        <div class="paper">
+          <app-score-view
+            [xml]="screen()"
+            [zoom]="zoom()"
+            [selected]="selection()"
+            [cursor]="desk.selected()"
+            [wrong]="desk.wrong()"
+            [playing]="playing()"
+            (picked)="desk.selected.set($event.id)"
+          />
+        </div>
+      </div>
+      @if (part && hasOriginal() && comparing()) {
+        <app-original [pages]="part.pages" [frame]="frame()" />
+      }
+    </div>
+    <p class="j6n-sr-only" aria-live="polite">{{ description() }}</p>
+  } @else {
+    <div class="tools" role="toolbar" [attr.aria-label]="t().sheet.pages">
+      <label>
+        {{ t().editing.paper }}
+        <select (change)="desk.arrange({ paper: $any(value($event)) })">
+          @for (item of papers; track item) {
+            <option [value]="item" [selected]="item === layout.paper">{{ t().sheet.papers[item] }}</option>
+          }
+        </select>
+      </label>
+      <button
+        type="button"
+        [attr.aria-pressed]="layout.single"
+        (click)="desk.arrange({ single: !layout.single })"
+      >
+        {{ t().sheet.onePage }}
+      </button>
+      @if (!layout.single) {
+        <span class="gap"></span>
+        <label>
+          {{ t().sheet.staves }}
+          <select (change)="desk.arrange({ staff: number(value($event)) })">
+            <option value="" [selected]="layout.staff === null">{{ t().sheet.auto }}</option>
+            @for (size of sizes; track size) {
+              <option [value]="size" [selected]="size === layout.staff">{{ i18n.number(size) }} mm</option>
+            }
+          </select>
+        </label>
+        <label>
+          {{ t().sheet.spacing }}
+          <select (change)="desk.arrange({ spacing: number(value($event)) })">
+            @for (item of spacings; track item.id) {
+              <option [value]="item.value ?? ''" [selected]="item.value === layout.spacing">
+                {{ t().sheet.spacings[item.id] }}
+              </option>
+            }
+          </select>
+        </label>
+        <label>
+          {{ t().sheet.perLine }}
+          <select (change)="desk.arrange({ perLine: number(value($event)) })">
+            <option value="" [selected]="layout.perLine === null">{{ t().sheet.auto }}</option>
+            @for (count of perLine; track count) {
+              <option [value]="count" [selected]="count === layout.perLine">{{ count }}</option>
+            }
+          </select>
+        </label>
+      }
+      <span class="end"></span>
+      <span class="hint" role="status">{{ result() }}</span>
+    </div>
+    <div class="scroll" tabindex="0" role="region" [attr.aria-label]="t().sheet.printed">
+      <app-page-view [pages]="pages()" [landscape]="layout.paper === 'Lyre'" [class.stale]="paging()" />
+    </div>
+  }
+</main>
+
+<footer>
+  <button type="button" class="j6n-btn play" (click)="play()">
+    {{ player.playing() ? t().editing.stop : t().editing.play }}
+  </button>
+  <span class="j6n-mono time">{{ clock(player.time()) }}</span>
+  <label>
+    {{ t().editing.speed }}
+    <select (change)="speed.set(+value($event)); player.stop()">
+      @for (value of speeds; track value) {
+        <option [value]="value" [selected]="value === speed()">{{ t().percent(value * 100) }}</option>
+      }
+    </select>
+  </label>
+  <label class="loop">
+    <input type="checkbox" [checked]="looping()" (change)="looping.set(!looping()); player.stop()" />
+    {{ t().sheet.loop }}
+  </label>
+  <span class="current">{{ description() }}</span>
+  @if (desk.tab() === 'notes') {
+    <div class="view" role="group" [attr.aria-label]="t().sheet.viewing">
+      @if (hasOriginal()) {
+        <button type="button" [attr.aria-pressed]="comparing()" (click)="comparing.set(!comparing())">
+          {{ t().sheet.original }}
+        </button>
+      }
+      <button
+        type="button"
+        [attr.aria-label]="t().editing.smaller"
+        [disabled]="zoom() <= 0.6"
+        (click)="zoom.set(zoom() - 0.2)"
+      >
+        −
+      </button>
+      <button
+        type="button"
+        [attr.aria-label]="t().editing.larger"
+        [disabled]="zoom() >= 2"
+        (click)="zoom.set(zoom() + 0.2)"
+      >
+        +
+      </button>
+    </div>
+  }
+</footer>
+
+@if (choosing()) {
+  <app-version (closed)="choosing.set(false)" />
+}

@@ -1,0 +1,29 @@
+{
+  "id": "trombone-sib",
+  "name": { "fr": "Trombone si♭ (clé de sol)", "en": "B♭ trombone (treble clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["trombone"],
+  "transposition": 14,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 72],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [57, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [54, 84],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 68,
+  "breath": true,
+  "sound": {
+    "bank": "trombone",
+    "shift": 0,
+    "program": 57
+  }
+}

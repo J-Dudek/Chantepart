@@ -1,0 +1,29 @@
+{
+  "id": "cor-en-fa",
+  "name": { "fr": "Cor en fa", "en": "French horn in F" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["cor", "horn", "french horn", "corno", "hn"],
+  "transposition": 7,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 72],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [55, 77],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [48, 84],
+      "maxAccidentals": 7
+    }
+  },
+  "centre": 67,
+  "breath": true,
+  "sound": {
+    "bank": "cor",
+    "shift": 0,
+    "program": 60
+  }
+}

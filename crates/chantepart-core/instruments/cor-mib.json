@@ -1,0 +1,29 @@
+{
+  "id": "cor-mib",
+  "name": { "fr": "Cor alto mi♭", "en": "E♭ alto horn" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["cor", "horn", "alto mib", "cor alto", "alto horn", "tenor horn"],
+  "transposition": 9,
+  "clef": "G2",
+  "levels": {
+    "beginner": {
+      "range": [60, 72],
+      "maxAccidentals": 1
+    },
+    "intermediate": {
+      "range": [57, 79],
+      "maxAccidentals": 3
+    },
+    "expert": {
+      "range": [54, 84],
+      "maxAccidentals": 5
+    }
+  },
+  "centre": 67,
+  "breath": true,
+  "sound": {
+    "bank": "cor",
+    "shift": 0,
+    "program": 60
+  }
+}
