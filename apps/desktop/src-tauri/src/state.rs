@@ -262,7 +262,8 @@ mod tests {
 
     #[test]
     fn un_seul_traitement_a_la_fois() {
-        let state = AppState::new(Path::new("x"));
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path());
         let first = state.start().unwrap();
         assert!(state.start().is_err());
         drop(first);
@@ -288,7 +289,8 @@ mod tests {
 
     #[test]
     fn quitter_arrete_le_traitement() {
-        let state = AppState::new(Path::new("x"));
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path());
         std::thread::scope(|threads| {
             let (ready, started) = std::sync::mpsc::channel();
             let state = &state;
@@ -307,7 +309,8 @@ mod tests {
 
     #[test]
     fn ne_retient_pas_un_fichier_refuse() {
-        let state = AppState::new(Path::new("x"));
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path());
         state.pick(vec!["a.mp3".into()]);
         assert_eq!(state.pick(vec!["b.exe".into()]).kind, Kind::Unsupported);
         assert_eq!(state.lock().picked, [PathBuf::from("a.mp3")]);
@@ -316,7 +319,8 @@ mod tests {
 
     #[test]
     fn reunit_les_pages_dans_l_ordre() {
-        let state = AppState::new(Path::new("x"));
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path());
         state.pick(vec!["a.mp3".into()]);
         let pages = |list: &[&str]| state.pick(list.iter().map(PathBuf::from).collect());
         let picked = pages(&["IMG_10.jpg", "IMG_9.jpg", "notes.txt"]);
