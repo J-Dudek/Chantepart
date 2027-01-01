@@ -27,6 +27,7 @@ import {
   lengthIn,
   MeasureFill,
   measureFill,
+  measureFills,
   measureOf,
   NoteType,
   Pitch,
@@ -148,8 +149,8 @@ export class ScoreDraft {
    * plus courtes), comme le contrôle du serveur.
    */
   unfilled(): string[] {
-    return Array.from(this.document.getElementsByTagName('measure'))
-      .map(measureFill)
+    return Array.from(this.document.getElementsByTagName('part'))
+      .flatMap(measureFills)
       .filter(({ actual, expected, edge }) => actual > expected || (actual < expected && !edge))
       .map(({ measure }) => measure);
   }

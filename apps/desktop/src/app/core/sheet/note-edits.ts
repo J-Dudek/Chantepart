@@ -109,7 +109,7 @@ export function childrenNamed(parent: Element, name: string): Element[] {
 }
 
 export function text(parent: Element, name: string): string | null {
-  return child(parent, name)?.textContent?.trim() ?? null;
+  return child(parent, name)?.textContent.trim() ?? null;
 }
 
 function created(document: Document, name: string, content: string | null = null): Element {
@@ -210,19 +210,16 @@ interface Context {
   middles: Map<string, number>;
 }
 
+function emptyContext(): Context {
+  return { divisions: 1, fifths: 0, beats: 4, beatType: 4, staves: 1, middles: new Map() };
+}
+
 /**
  * Réglages en vigueur juste avant `target` dans sa mesure (`null` : à la fin de ses réglages),
  * lus dans les `attributes` de la partie depuis son début.
  */
 function contextBefore(measure: Element, target: Element | null): Context {
-  const context: Context = {
-    divisions: 1,
-    fifths: 0,
-    beats: 4,
-    beatType: 4,
-    staves: 1,
-    middles: new Map(),
-  };
+  const context = emptyContext();
   for (const current of childrenNamed(measure.parentElement!, 'measure')) {
     for (const element of Array.from(current.children)) {
       if (element === target) {
@@ -545,7 +542,7 @@ function beamLevels(note: Element): number {
 
 function firstBeam(note: Element): string | null {
   const beam = childrenNamed(note, 'beam').find((element) => (element.getAttribute('number') ?? '1') === '1');
-  return beam?.textContent?.trim() ?? null;
+  return beam?.textContent.trim() ?? null;
 }
 
 /**
@@ -766,7 +763,7 @@ export function removeMeasure(measure: Element): void {
 }
 
 /** Mesure qui n'est qu'un silence. */
-export function isSilent(measure: Element): boolean {
+function isSilent(measure: Element): boolean {
   const notes = childrenNamed(measure, 'note');
   return notes.length > 0 && notes.every((note) => child(note, 'rest')?.getAttribute('measure') === 'yes');
 }
@@ -887,7 +884,21 @@ export function writeTime(measure: Element, beats: number, beatType: number): vo
 
 /** Durée d'une mesure (sa voix la plus longue), comparée à son chiffrage. */
 export function measureFill(measure: Element): MeasureFill {
-  const context = contextBefore(measure, null);
+  const measures = childrenNamed(measure.parentElement!, 'measure');
+  const edge = measure === measures[0] || measure === measures.at(-1);
+  return fillIn(measure, contextBefore(measure, null), edge);
+}
+
+/** La même chose pour toutes les mesures d'une partie, lues une seule fois. */
+export function measureFills(part: Element): MeasureFill[] {
+  const context = emptyContext();
+  return childrenNamed(part, 'measure').map((measure, i, all) => {
+    childrenNamed(measure, 'attributes').forEach((attributes) => read(attributes, context));
+    return fillIn(measure, context, i === 0 || i === all.length - 1);
+  });
+}
+
+function fillIn(measure: Element, context: Context, edge: boolean): MeasureFill {
   let cursor = 0;
   let longest = 0;
   for (const element of Array.from(measure.children)) {
@@ -900,11 +911,10 @@ export function measureFill(measure: Element): MeasureFill {
     }
     longest = Math.max(longest, cursor);
   }
-  const measures = childrenNamed(measure.parentElement!, 'measure');
   return {
     measure: measure.getAttribute('number') ?? '',
     actual: longest / context.divisions,
     expected: (context.beats * 4) / context.beatType,
-    edge: measure === measures[0] || measure === measures.at(-1),
+    edge,
   };
 }

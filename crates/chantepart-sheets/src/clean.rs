@@ -1,12 +1,15 @@
 //! Prépare chaque page pour la lecture : ombres effacées, feuille remise à plat, portées
 //! horizontales et à la bonne taille.
 
+use std::panic::resume_unwind;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::{Error, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::{GrayImage, Luma, imageops};
 
-use crate::pixels::{Mesh, Plane, blur, histogram, otsu, reduce, remap, spread};
+use crate::pixels::{Mesh, Plane, blur, histogram, otsu, reduce, remap, spread, workers};
 use crate::staves::{self, PITCH, Staff};
 
 /// Interligne (en points) que le moteur de lecture accepte, et celui qu'il préfère.
@@ -41,23 +44,39 @@ pub struct Cleaned {
 }
 
 pub fn clean(pages: &[GrayImage], job: &Job) -> Result<Cleaned> {
-    let mut out = Cleaned::default();
-    for (index, page) in pages.iter().enumerate() {
-        job.step(Stage::Clean, index as f32 / pages.len() as f32)?;
-        match straighten(page) {
-            Some((bent, parts)) => {
-                for (image, plain) in parts {
-                    out.pages.push(Page {
-                        bent,
-                        index,
-                        preview: preview(&plain)?,
-                        other: sharpen(&plain),
-                        image,
-                    });
-                }
-            }
-            None => out.skipped.push(index),
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    // Chaque fil prend la page suivante dès qu'il est libre.
+    let work = || -> Result<Vec<(usize, Vec<Page>)>> {
+        let mut flat = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(page) = pages.get(index) else {
+                return Ok(flat);
+            };
+            let ratio = done.load(Ordering::Relaxed) as f32 / pages.len() as f32;
+            job.step(Stage::Clean, 0.2 + ratio * 0.8)?;
+            flat.push((index, flatten(index, page)?));
+            done.fetch_add(1, Ordering::Relaxed);
         }
+    };
+    let mut flat = std::thread::scope(|threads| {
+        let workers: Vec<_> = (0..workers().min(pages.len()))
+            .map(|_| threads.spawn(work))
+            .collect();
+        let mut all = Vec::new();
+        for worker in workers {
+            let part = worker.join().unwrap_or_else(|e| resume_unwind(e))?;
+            all.extend(part);
+        }
+        Ok::<_, Error>(all)
+    })?;
+    flat.sort_by_key(|(index, _)| *index);
+    let mut out = Cleaned::default();
+    for (index, parts) in flat {
+        if parts.is_empty() {
+            out.skipped.push(index);
+        }
+        out.pages.extend(parts);
     }
     if out.pages.is_empty() {
         return Err(Error::Sheet(
@@ -67,6 +86,25 @@ pub fn clean(pages: &[GrayImage], job: &Job) -> Result<Cleaned> {
     }
     job.step(Stage::Clean, 1.0)?;
     Ok(out)
+}
+
+/// Parties imprimées d'une page, remises à plat. Aucune si elle n'a pas de portée.
+fn flatten(index: usize, page: &GrayImage) -> Result<Vec<Page>> {
+    let Some((bent, parts)) = straighten(page) else {
+        return Ok(Vec::new());
+    };
+    parts
+        .into_iter()
+        .map(|(image, plain)| {
+            Ok(Page {
+                bent,
+                index,
+                preview: preview(&plain)?,
+                other: sharpen(&plain),
+                image,
+            })
+        })
+        .collect()
 }
 
 /// Remet une page à plat. Rend, pour chaque partie imprimée l'une sous l'autre, l'image à lire et

@@ -46,7 +46,7 @@ export class PageView {
           const page = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
           page.setAttribute('role', 'img');
           page.setAttribute('aria-label', `Page ${i + 1} sur ${pages.length}`);
-          return document.importNode(page, true);
+          return document.adoptNode(page);
         }),
       );
     });

@@ -1,6 +1,6 @@
 //! Opérations de base sur les images en niveaux de gris.
 
-use image::{GrayImage, Luma};
+use image::GrayImage;
 
 /// Image de nombres réels, ligne par ligne.
 #[derive(Debug, Clone)]
@@ -211,9 +211,7 @@ pub fn remap(source: &GrayImage, width: u32, height: u32, mesh: &Mesh) -> GrayIm
     };
     let step = mesh.step as f32;
     let mix = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-    let mut out = GrayImage::new(width, height);
-    let mut line = vec![(0.0, 0.0); mesh.columns];
-    for v in 0..height {
+    let draw = |v: u32, out: &mut [u8], line: &mut [(f32, f32)]| {
         let top = (v / mesh.step) as usize * mesh.columns;
         let part = (v % mesh.step) as f32 / step;
         for (k, point) in line.iter_mut().enumerate() {
@@ -223,18 +221,25 @@ pub fn remap(source: &GrayImage, width: u32, height: u32, mesh: &Mesh) -> GrayIm
                 part,
             );
         }
-        for u in 0..width {
+        for (u, pixel) in (0..width).zip(out) {
             let k = (u / mesh.step) as usize;
             let (x, y) = mix(line[k], line[k + 1], (u % mesh.step) as f32 / step);
             let (x0, y0) = (x.floor(), y.floor());
             let (fx, fy) = (x - x0, y - y0);
             let (x0, y0) = (x0 as i64, y0 as i64);
             if x0 < -2 || y0 < -2 || x0 > w + 1 || y0 > h + 1 {
-                out.put_pixel(u, v, Luma([255]));
+                *pixel = 255;
                 continue;
             }
+            let inside = x0 > 0 && y0 > 0 && x0 + 2 < w && y0 + 2 < h;
             let row = |dy: i64| {
                 let y = y0 + dy;
+                if inside {
+                    // Loin des bords, quatre points voisins se lisent d'un coup.
+                    let start = (y * w + x0 - 1) as usize;
+                    let [a, b, c, d] = [0, 1, 2, 3].map(|k| f32::from(raw[start..start + 4][k]));
+                    return cubic(a, b, c, d, fx);
+                }
                 cubic(
                     value(x0 - 1, y),
                     value(x0, y),
@@ -244,15 +249,36 @@ pub fn remap(source: &GrayImage, width: u32, height: u32, mesh: &Mesh) -> GrayIm
                 )
             };
             let mixed = cubic(row(-1), row(0), row(1), row(2), fy);
-            out.put_pixel(u, v, Luma([(mixed + 0.5).clamp(0.0, 255.0) as u8]));
+            *pixel = (mixed + 0.5).clamp(0.0, 255.0) as u8;
         }
-    }
+    };
+    let mut out = GrayImage::new(width, height);
+    // Chaque cœur dessine une bande de la page.
+    let band = height.div_ceil(workers() as u32).max(1);
+    std::thread::scope(|threads| {
+        let size = (width * band).max(1) as usize;
+        for (first, rows) in (0..).step_by(band as usize).zip(out.chunks_mut(size)) {
+            let draw = &draw;
+            threads.spawn(move || {
+                let mut line = vec![(0.0, 0.0); mesh.columns];
+                for (v, row) in (first..).zip(rows.chunks_mut(width.max(1) as usize)) {
+                    draw(v, row, &mut line);
+                }
+            });
+        }
+    });
     out
+}
+
+/// Nombre de fils à employer. Au-delà de huit, le gain ne vaut plus la mémoire.
+pub fn workers() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::Luma;
 
     #[test]
     fn reduit_sans_perdre_d_encre() {

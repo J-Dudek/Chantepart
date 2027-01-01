@@ -87,6 +87,8 @@ export class Engraver {
     toolkit.setOptions({
       breaks: 'auto',
       svgViewBox: true,
+      // Sans blancs de mise en forme, le dessin est presque moitié moins lourd à afficher.
+      svgFormatRaw: true,
       spacingSystem: 10,
       ...options,
     });
