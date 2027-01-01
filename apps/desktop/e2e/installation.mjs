@@ -46,12 +46,16 @@ const running = () =>
 
 /** Clique sur « Mettre à jour » dans l'application. */
 async function update() {
-  let browser;
+  let page;
   await until('La fenêtre ne répond pas', 60, async () => {
-    browser = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => undefined);
-    return browser !== undefined;
+    // Le navigateur répond avant que la page de l'application existe.
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => undefined);
+    page = browser?.contexts()[0]?.pages()[0];
+    if (!page) {
+      await browser?.close();
+    }
+    return page !== undefined;
   });
-  const page = browser.contexts()[0].pages()[0];
   const button = page.getByRole('button', { name: /^(Mettre à jour|Update)$/ });
   await button.waitFor({ timeout: 30_000 });
   await page.screenshot({ path: screenshot });
