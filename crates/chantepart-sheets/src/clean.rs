@@ -1,6 +1,7 @@
 //! Prépare chaque page pour la lecture : ombres effacées, feuille remise à plat, portées
 //! horizontales et à la bonne taille.
 
+use std::ops::Range;
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -42,6 +43,23 @@ pub struct Cleaned {
     pub pages: Vec<Page>,
     /// Pages sans portée (couverture, texte…).
     pub skipped: Vec<usize>,
+    /// Pages qui ont résisté à la lecture.
+    pub unread: Vec<usize>,
+}
+
+impl Cleaned {
+    /// Met de côté les pages qui n'ont pas été lues. `read` donne le rang des autres.
+    pub fn set_aside(&mut self, read: &[usize]) {
+        let mut rank = 0..;
+        let unread = &mut self.unread;
+        self.pages.retain(|page| {
+            let kept = rank.next().is_some_and(|i| read.contains(&i));
+            if !kept {
+                unread.push(page.index);
+            }
+            kept
+        });
+    }
 }
 
 pub fn clean(pages: &[GrayImage], job: &Job) -> Result<Cleaned> {
@@ -147,7 +165,7 @@ fn straighten(page: &GrayImage) -> Option<(bool, Vec<(GrayImage, GrayImage)>)> {
     }
     let dark = ink(&sheet);
     Some((
-        !flat.plain,
+        !flat.straight,
         flat.sections(&dark)
             .into_iter()
             .map(|(top, bottom)| {
@@ -725,7 +743,11 @@ struct Flat {
     /// Coin de la page à plat, en interlignes à partir de l'origine des rails.
     corner: (f32, f32),
     zoom: f32,
-    /// Les portées de la photo sont déjà droites et à la bonne taille.
+    /// Interligne de la vue.
+    unit: f32,
+    /// Un scan, pas une photo de biais : les portées sont droites et de la même largeur.
+    straight: bool,
+    /// Et toutes de la même hauteur : il suffit d'agrandir ou de réduire.
     plain: bool,
     fixes: Vec<Fix>,
     /// Haut de chaque portée sur la page à plat.
@@ -745,15 +767,56 @@ struct Rail {
 const GRID: f32 = 0.5;
 const REACH: f32 = 400.0;
 
+/// Taille du papier à chaque endroit de la vue, en points par interligne : plus loin de
+/// l'appareil photo, tout est plus petit.
+///
+/// Elle varie doucement d'un bout à l'autre de la page. Une portée plus haute que ses voisines
+/// n'est pas plus près : le scanner a entraîné la feuille par à-coups, et sa largeur n'a pas
+/// changé.
+struct Scale {
+    surface: [f32; 4],
+    centre: (f32, f32),
+}
+
+impl Scale {
+    fn of(view: &View) -> Self {
+        let centre = (view.ink.width as f32 / 2.0, view.ink.height as f32 / 2.0);
+        let seen: Vec<_> = view
+            .staves
+            .iter()
+            .flat_map(|s| {
+                [s.left, (s.left + s.right) / 2.0, s.right].map(|x| {
+                    (
+                        x - centre.0,
+                        s.y(x) - centre.1,
+                        s.pitch(x) / PITCH - 1.0,
+                        1.0,
+                    )
+                })
+            })
+            .collect();
+        Self {
+            surface: surface(&seen),
+            centre,
+        }
+    }
+
+    fn at(&self, x: f32, y: f32) -> f32 {
+        let (u, v) = (x - self.centre.0, y - self.centre.1);
+        let [base, across, down, both] = self.surface;
+        PITCH * (1.0 + base + across * u + down * v + both * u * v).clamp(0.5, 2.0)
+    }
+}
+
 impl Rail {
-    /// Suit la portée à pas constant sur le papier : là où elle est plus petite, elle est plus
-    /// loin, et le pas raccourcit.
-    fn new(staff: &Staff, origin: f32) -> Self {
+    /// Suit la portée à pas constant sur le papier : là où il est plus loin, le pas raccourcit.
+    fn new(staff: &Staff, origin: f32, scale: &Scale) -> Self {
         let half = (REACH / GRID) as usize;
         let mut xs = vec![origin; 2 * half + 1];
+        let step = |x: f32| scale.at(x, staff.y(x)) * GRID;
         for k in 1..=half {
-            xs[half + k] = xs[half + k - 1] + staff.pitch(xs[half + k - 1]) * GRID;
-            xs[half - k] = xs[half - k + 1] - staff.pitch(xs[half - k + 1]) * GRID;
+            xs[half + k] = xs[half + k - 1] + step(xs[half + k - 1]);
+            xs[half - k] = xs[half - k + 1] - step(xs[half - k + 1]);
         }
         Self {
             staff: staff.clone(),
@@ -761,6 +824,16 @@ impl Rail {
             xs,
             top: 0.0,
         }
+    }
+
+    /// Vrai si la portée est droite et horizontale, à tant d'interlignes près.
+    fn is_level(&self, tolerance: f32) -> bool {
+        let staff = &self.staff;
+        let middle = staff.y(self.origin);
+        (0..=10).all(|k| {
+            let x = staff.left + staff.width() * k as f32 / 10.0;
+            (staff.y(x) - middle).abs() < PITCH * tolerance
+        })
     }
 
     /// Abscisse sur la photo, `u` en interlignes depuis l'origine.
@@ -782,16 +855,8 @@ impl Rail {
 
 impl Flat {
     fn new(view: &View) -> Self {
-        let native = view.pitch().unwrap_or(PITCH) * view.zoom;
         let (w, h) = (view.ink.width as f32, view.ink.height as f32);
-        let mut pitch = if PITCH_RANGE.contains(&native) {
-            native
-        } else {
-            BEST_PITCH
-        };
-        // Taille de la page en interlignes, puis limite du moteur.
-        let area = (w / PITCH) * (h / PITCH);
-        pitch = pitch.min((MAX_PIXELS * 0.9 / area).sqrt());
+        let scale = Scale::of(view);
 
         // Une origine par portée, à la verticale l'une de l'autre sur le papier.
         let mut rails: Vec<Rail> = Vec::new();
@@ -802,7 +867,7 @@ impl Flat {
                 let tilt = (staff.slope(from) + above.staff.slope(from)) / 2.0;
                 from - tilt * drop
             });
-            let mut rail = Rail::new(staff, origin);
+            let mut rail = Rail::new(staff, origin, &scale);
             rail.top = rails.last().map_or(0.0, |above| {
                 let samples = [-20.0, -10.0, 0.0, 10.0, 20.0];
                 let gap: f32 = samples
@@ -810,9 +875,7 @@ impl Flat {
                     .map(|u| {
                         let (_, y0) = above.point(*u, 2.0);
                         let (_, y1) = rail.point(*u, -2.0);
-                        let local =
-                            (above.staff.pitch(above.x(*u)) + rail.staff.pitch(rail.x(*u))) / 2.0;
-                        (y1 - y0) / local
+                        (y1 - y0) / scale.at((above.x(*u) + rail.x(*u)) / 2.0, (y0 + y1) / 2.0)
                     })
                     .sum::<f32>()
                     / samples.len() as f32;
@@ -837,61 +900,67 @@ impl Flat {
         };
         let (left, right) = (bounds(0.0, -1.0), bounds(w, 1.0));
         let above = above.max(0.0);
-        let width = ((right - left) * pitch).ceil().max(1.0) as u32;
-        let height = ((above + last.top + 4.0 + below.max(0.0)) * pitch).ceil() as u32;
-        let tops = rails.iter().map(|r| (above + r.top) * pitch).collect();
+        let height = above + last.top + 4.0 + below.max(0.0);
 
-        let plain = Self::is_flat(&rails) && (pitch - native).abs() < 0.01;
-        if plain {
-            let zoom = view.zoom;
-            return Self {
-                pitch,
-                width: (w * zoom).round() as u32,
-                height: (h * zoom).round() as u32,
-                tops: rails
-                    .iter()
-                    .map(|r| (r.staff.y(r.origin) - 2.0 * r.staff.pitch(r.origin)) * zoom)
-                    .collect(),
-                rails,
-                corner: (0.0, 0.0),
-                zoom,
-                plain,
-                fixes: Vec::new(),
-            };
-        }
+        let unit = view.pitch().unwrap_or(PITCH);
+        let spread = |sizes: &mut dyn Iterator<Item = f32>| {
+            let (low, high) = sizes.fold((f32::MAX, 0.0f32), |(l, h), p| (l.min(p), h.max(p)));
+            high / low
+        };
+        let sizes = rails
+            .iter()
+            .flat_map(|r| [r.staff.left, r.staff.right].map(|x| scale.at(x, r.staff.y(x))));
+        let straight = spread(&mut { sizes }) < 1.03 && rails.iter().all(|r| r.is_level(0.3));
+        let plain = straight
+            && spread(&mut rails.iter().map(|r| r.staff.pitch(r.origin))) < 1.012
+            && rails.iter().all(|r| r.is_level(0.12));
+        // Une page droite garde ses points, à l'échelle près.
+        let (corner, width, height, tops): (_, _, _, Vec<f32>) = if plain {
+            let top = |r: &Rail| r.staff.y(r.origin) / unit - 2.0;
+            (
+                (0.0, 0.0),
+                w / unit,
+                h / unit,
+                rails.iter().map(top).collect(),
+            )
+        } else {
+            let tops = rails.iter().map(|r| above + r.top).collect();
+            ((left, above), right - left, height, tops)
+        };
+
+        let native = unit * view.zoom;
+        let wanted = if PITCH_RANGE.contains(&native) {
+            native
+        } else {
+            BEST_PITCH
+        };
+        // Le moteur limite la taille de chaque partie imprimée, pas celle de toute la page.
+        let tallest = Self::groups(&tops)
+            .map(|g| {
+                let top = g.start.checked_sub(1).map_or(0.0, |i| tops[i] + 4.0);
+                tops.get(g.end).copied().unwrap_or(height) - top
+            })
+            .fold(0.0, f32::max);
+        let pitch = wanted.min((MAX_PIXELS * 0.9 / (width * tallest).max(1.0)).sqrt());
         Self {
             pitch,
-            width,
-            height,
-            tops,
+            width: (width * pitch).ceil().max(1.0) as u32,
+            height: (height * pitch).ceil().max(1.0) as u32,
+            tops: tops.into_iter().map(|t| t * pitch).collect(),
             rails,
-            corner: (left, above),
+            corner,
             zoom: view.zoom,
+            unit,
+            straight,
             plain,
             fixes: Vec::new(),
         }
     }
 
-    /// Vrai si la page est déjà droite : mieux vaut alors ne pas toucher aux points.
-    fn is_flat(rails: &[Rail]) -> bool {
-        let pitches: Vec<f32> = rails.iter().map(|r| r.staff.pitch(r.origin)).collect();
-        let (low, high) = pitches
-            .iter()
-            .fold((f32::MAX, 0.0f32), |(l, h), p| (l.min(*p), h.max(*p)));
-        high / low < 1.012
-            && rails.iter().all(|r| {
-                let staff = &r.staff;
-                let middle = staff.y(r.origin);
-                (0..=10).all(|k| {
-                    let x = staff.left + staff.width() * k as f32 / 10.0;
-                    (staff.y(x) - middle).abs() < PITCH * 0.12
-                })
-            })
-    }
-
     /// Met la photo à plat.
     fn apply(&self, gray: &GrayImage) -> GrayImage {
-        if self.plain && self.fixes.is_empty() {
+        let same = (self.pitch - self.unit * self.zoom).abs() < 0.01;
+        if self.plain && same && self.fixes.is_empty() {
             return gray.clone();
         }
         self.render(gray, self.width, self.height, PITCH / self.pitch, self.zoom)
@@ -919,7 +988,7 @@ impl Flat {
             // La dernière correction s'applique en premier : on remonte vers la photo.
             let u = self.fixes.iter().rev().fold(u, |u, fix| fix.back(u, v));
             let (x, y) = if self.plain {
-                let own = self.pitch / PITCH / self.zoom;
+                let own = self.unit / PITCH;
                 (u * own, v * own)
             } else {
                 locate(
@@ -944,25 +1013,34 @@ impl Flat {
     /// seconde : leurs portées sont bien plus éloignées que toutes les autres. On coupe au
     /// milieu de la plus grande bande de papier, ce qui laisse l'en-tête à sa partie.
     fn sections(&self, ink: &GrayImage) -> Vec<(u32, u32)> {
-        const MIN_GAP: f32 = 20.0;
-        const RATIO: f32 = 2.5;
-        let gaps: Vec<f32> = self
-            .tops
-            .windows(2)
-            .map(|t| t[1] - t[0] - 4.0 * self.pitch)
-            .collect();
-        let mut sorted = gaps.clone();
-        sorted.sort_by(f32::total_cmp);
-        let median = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
-        let threshold = (MIN_GAP * self.pitch).max(RATIO * median);
+        let tops: Vec<f32> = self.tops.iter().map(|t| t / self.pitch).collect();
         let mut cuts = vec![0];
-        for (gap, tops) in gaps.iter().zip(self.tops.windows(2)) {
-            if *gap > threshold {
-                cuts.push(paper_between(ink, tops[0] + 4.0 * self.pitch, tops[1]));
-            }
+        for group in Self::groups(&tops).skip(1) {
+            let (above, below) = (self.tops[group.start - 1], self.tops[group.start]);
+            cuts.push(paper_between(ink, above + 4.0 * self.pitch, below));
         }
         cuts.push(ink.height());
         cuts.windows(2).map(|c| (c[0], c[1])).collect()
+    }
+
+    /// Portées de chaque partie imprimée, d'après le haut de chacune, en interlignes.
+    fn groups(tops: &[f32]) -> impl Iterator<Item = Range<usize>> {
+        const MIN_GAP: f32 = 20.0;
+        const RATIO: f32 = 2.5;
+        let gaps: Vec<f32> = tops.windows(2).map(|t| t[1] - t[0] - 4.0).collect();
+        let mut sorted = gaps.clone();
+        sorted.sort_by(f32::total_cmp);
+        let median = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
+        let threshold = MIN_GAP.max(RATIO * median);
+        let far = gaps.into_iter().enumerate();
+        let mut ends: Vec<usize> = far
+            .filter(|(_, gap)| *gap > threshold)
+            .map(|(i, _)| i + 1)
+            .collect();
+        ends.push(tops.len());
+        let mut start = 0;
+        ends.into_iter()
+            .map(move |end| std::mem::replace(&mut start, end)..end)
     }
 }
 
@@ -1124,7 +1202,7 @@ impl Lean {
             centre,
         };
         // Une page déjà plate ne vient pas d'une photo de biais : on n'y touche pas pour si peu.
-        let tolerance = if flat.plain { 0.04 } else { 0.012 };
+        let tolerance = if flat.straight { 0.04 } else { 0.012 };
         (!lean.is_straight(tolerance)).then_some(lean)
     }
 
@@ -1356,4 +1434,94 @@ fn preview(gray: &GrayImage) -> Result<Vec<u8>> {
         .encode_image(image)
         .map_err(|e| unprepared(&e))?;
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GAP: f32 = 12.0;
+    const LEFT: u32 = 120;
+    const RIGHT: u32 = 1400;
+
+    /// Page de portées (haut et interligne de chacune), avec une barre de mesure à chaque bout.
+    fn page(staves: &[(f32, f32)], height: u32) -> GrayImage {
+        let mut page = GrayImage::from_pixel(1600, height, Luma([255]));
+        for (top, pitch) in staves {
+            let last = (top + 4.0 * pitch) as u32;
+            for line in 0..5 {
+                let y = (top + line as f32 * pitch) as u32;
+                for (x, y) in (LEFT..RIGHT).flat_map(|x| [(x, y), (x, y + 1)]) {
+                    page.put_pixel(x, y, Luma([0]));
+                }
+            }
+            for y in *top as u32..last {
+                for x in [LEFT, LEFT + 1, RIGHT - 2, RIGHT - 1] {
+                    page.put_pixel(x, y, Luma([0]));
+                }
+            }
+        }
+        page
+    }
+
+    fn flat(page: &GrayImage) -> Flat {
+        Flat::new(&View::new(page).unwrap())
+    }
+
+    /// Le scanner a entraîné la feuille par à-coups : une portée est plus haute que les autres,
+    /// mais pas plus large.
+    #[test]
+    fn un_scan_etire_par_endroits_garde_sa_largeur() {
+        let heights = [GAP, GAP, 1.12 * GAP, GAP, GAP, 0.95 * GAP];
+        let staves: Vec<(f32, f32)> = (1u8..)
+            .zip(heights)
+            .map(|(i, pitch)| (160.0 * f32::from(i), pitch))
+            .collect();
+        let flat = flat(&page(&staves, 1250));
+        assert!(flat.straight && !flat.plain);
+        let ends = |rail: &Rail| [-50.0, 50.0].map(|u| rail.x(u));
+        let [left, right] = ends(&flat.rails[0]);
+        for rail in &flat.rails {
+            let [l, r] = ends(rail);
+            assert!((l - left).abs() < GAP && (r - right).abs() < GAP, "{l} {r}");
+        }
+    }
+
+    /// Deux demi-pages sur une feuille : chacune est lue à la taille que le moteur préfère.
+    #[test]
+    fn la_taille_maximale_vaut_pour_chaque_partie_imprimee() {
+        let small = 0.7 * GAP;
+        let staves: Vec<(f32, f32)> = (0..10u8)
+            .map(|i| {
+                let lower = if i < 5 { 0.0 } else { 300.0 };
+                (100.0 + 110.0 * f32::from(i) + lower, small)
+            })
+            .collect();
+        let page = page(&staves, 1700);
+        let flat = flat(&page);
+        assert!((flat.pitch - BEST_PITCH).abs() < 1e-3, "{}", flat.pitch);
+        let (bent, parts) = straighten(&page).unwrap();
+        assert!(!bent && parts.len() == 2);
+        for (image, _) in parts {
+            assert!((image.width() * image.height()) as f32 <= MAX_PIXELS);
+        }
+    }
+
+    #[test]
+    fn met_de_cote_les_pages_qui_n_ont_pas_ete_lues() {
+        let page = |index| Page {
+            bent: false,
+            index,
+            image: GrayImage::new(1, 1),
+            other: GrayImage::new(1, 1),
+            preview: Vec::new(),
+        };
+        let mut cleaned = Cleaned {
+            pages: vec![page(0), page(0), page(2)],
+            ..Cleaned::default()
+        };
+        cleaned.set_aside(&[0, 2]);
+        assert_eq!(cleaned.pages.len(), 2);
+        assert_eq!(cleaned.unread, [0]);
+    }
 }

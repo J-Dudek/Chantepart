@@ -295,11 +295,12 @@ fn fit(pieces: Vec<Vec<(f32, Sight)>>, width: f32, step: f32) -> Vec<Staff> {
         .collect();
     let centre = |s: &Staff| s.y(width / 2.0);
     staves.sort_by(|a, b| centre(a).total_cmp(&centre(b)));
-    // Deux tracés superposés n'en font qu'un.
+    // Deux tracés qui se recouvrent n'en font qu'un : des barres de croches sous une portée
+    // passent parfois pour ses lignes.
     staves.dedup_by(|b, a| {
         let (from, to) = (a.left.max(b.left), a.right.min(b.right));
         let x = (from + to) / 2.0;
-        let same = from < to && (a.y(x) - b.y(x)).abs() < PITCH * 2.5;
+        let same = from < to && (a.y(x) - b.y(x)).abs() < PITCH * 4.5;
         if same && b.width() > a.width() {
             *a = b.clone();
         }
@@ -392,6 +393,7 @@ fn solve(mut bands: Vec<[f64; 3]>, mut wanted: Vec<f64>) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Range;
 
     /// Page de portées dont la ligne du milieu suit `shape`.
     fn page(count: usize, shape: impl Fn(usize, f32) -> f32, right: f32) -> Plane {
@@ -435,6 +437,27 @@ mod tests {
             plane.data[y * 900..y * 900 + 800].fill(1.0);
         }
         assert!(find(&plane).is_empty());
+    }
+
+    /// Des barres de croches sous une portée ont pu passer pour une autre portée.
+    #[test]
+    fn deux_portees_ne_se_recouvrent_pas() {
+        let track = |y: f32, strips: Range<u8>| -> Vec<(f32, Sight)> {
+            let sight = Sight {
+                y,
+                pitch: PITCH,
+                clarity: 0.6,
+            };
+            strips.map(|k| (24.0 * f32::from(k), sight)).collect()
+        };
+        let pieces = vec![
+            track(100.0, 1..36),
+            track(139.0, 8..20),
+            track(260.0, 1..36),
+        ];
+        let staves = fit(pieces, 900.0, 24.0);
+        let middles: Vec<f32> = staves.iter().map(|s| s.y(400.0).round()).collect();
+        assert_eq!(middles, [100.0, 260.0]);
     }
 
     #[test]

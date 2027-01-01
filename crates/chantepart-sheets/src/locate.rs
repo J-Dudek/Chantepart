@@ -338,15 +338,18 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
-    pub fn project(sheets: &[&str]) -> Vec<u8> {
+    pub fn archive<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        for (i, text) in sheets.iter().enumerate() {
-            let name = format!("sheet#{0}/sheet#{0}.xml", i + 1);
+        for (name, text) in files {
             zip.start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
             zip.write_all(text.as_bytes()).unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    pub fn project(sheet: &str) -> Vec<u8> {
+        archive([("sheet#1/sheet#1.xml", sheet)])
     }
 
     pub const SHEET: &str = r#"<sheet><picture width="1000" height="2000"/><scale><interline min="19" main="20" max="21"/></scale>
@@ -374,7 +377,7 @@ pub(crate) mod tests {
 
     #[test]
     fn lit_les_textes_a_leur_place() {
-        let layouts = layouts(&project(&[SHEET]));
+        let layouts = layouts(&project(SHEET));
         let header: Vec<_> = layouts[&0].header().collect();
         let texts: Vec<_> = header.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(texts, ["Marche étoiles", "Trompette", "J. Martin"]);
@@ -387,7 +390,11 @@ pub(crate) mod tests {
 
     #[test]
     fn cadre_les_mesures() {
-        let layouts = layouts(&project(&[SHEET, "<sheet/>"]));
+        let files = [
+            ("sheet#1/sheet#1.xml", SHEET),
+            ("sheet#2/sheet#2.xml", "<sheet/>"),
+        ];
+        let layouts = layouts(&archive(files));
         assert_eq!(layouts.len(), 1);
         let all = frames(&layouts, &[0], None, 2);
         assert_eq!((all[1].measure, all[1].page), (2, 0));
@@ -400,7 +407,7 @@ pub(crate) mod tests {
 
     #[test]
     fn rien_plutot_qu_un_cadre_faux() {
-        let layouts = layouts(&project(&[SHEET]));
+        let layouts = layouts(&project(SHEET));
         assert!(frames(&layouts, &[0], None, 3).is_empty());
         assert!(frames(&layouts, &[0, 1], None, 2).is_empty());
         assert!(super::layouts(b"n'importe quoi").is_empty());

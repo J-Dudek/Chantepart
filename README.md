@@ -68,8 +68,9 @@ seule n'en donne pas.
 - **Nettoyage** : ombres, page de biais, tournée ou gondolée, lignes trop pâles. Chaque page est remise à plat
   avant d'être lue.
 - **Lecture** par [Audiveris](https://github.com/Audiveris/audiveris) : notes, rythmes, nuances, articulations,
-  reprises, silences comptés, titre et instrument. Un fichier qui contient plusieurs parties est découpé, une
-  partie par instrument.
+  reprises, silences comptés, tempo, titre et instrument. Un fichier qui contient plusieurs parties est découpé, une
+  partie par instrument. Une partie imprimée deux fois par feuille n'en fait qu'une : les exemplaires se
+  complètent. Une page illisible est signalée, sans faire perdre les autres.
 - **Contrôle** : les mesures dont la durée ne tombe pas juste sont relues, puis signalées en rouge. Un clic
   montre la même mesure sur l'original, à côté.
 - **Correction** : hauteur, durée, altérations, accords, ajout et retrait de notes ou de mesures, armure,

@@ -92,12 +92,18 @@ pub fn repair(score: &mut Element) -> Vec<Issue> {
 /// Textes sans lettre posés sur la portée : numéros de mesure, traits, taches. Un tempo
 /// (« ♩ = 120 ») est gardé.
 fn drop_stray_words(part: &mut Element) {
+    let speaks = |text: &str| {
+        let signs = text.chars().filter(|c| !c.is_whitespace()).count();
+        let letters = text.chars().filter(|c| c.is_alphabetic());
+        // Une lettre de repère est une capitale ; « m- » est un numéro mal lu.
+        let marks = letters.clone().any(char::is_uppercase) || letters.clone().count() > 1;
+        let doubled = crate::names::normalize(text).replace(' ', "") == "a2";
+        text.contains('=') || doubled || (marks && letters.count() * 2 >= signs)
+    };
     for measure in part.all_mut("measure") {
         for direction in measure.all_mut("direction") {
             for kind in direction.all_mut("direction-type") {
-                kind.retain(|e| {
-                    e.name != "words" || e.text().chars().any(|c| c.is_alphabetic() || c == '=')
-                });
+                kind.retain(|e| e.name != "words" || speaks(&e.text()));
             }
         }
     }

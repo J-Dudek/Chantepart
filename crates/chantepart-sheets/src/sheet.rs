@@ -14,10 +14,11 @@ use crate::check::{self, Issue};
 use crate::clean::{self, Cleaned};
 use crate::engine::{Engine, Reading};
 use crate::locate::{self, Frame, Layout, Printed};
+use crate::names::Heading;
 use crate::split::{self, Excerpt};
 use crate::transpose;
 use crate::xml::{self, Element};
-use crate::{collate, music, names, rests, source};
+use crate::{collate, music, names, rests, source, tempo};
 
 pub const MUSICXML: [&str; 3] = ["musicxml", "mxl", "xml"];
 const VERSION: u32 = 1;
@@ -120,51 +121,111 @@ pub fn open(files: &[PathBuf], engine: &Engine, job: &Job) -> Result<Sheet> {
             )));
         }
     }
-    let cleaned = clean::clean(&pages, job)?;
+    let mut cleaned = clean::clean(&pages, job)?;
     drop(pages);
-    let images: Vec<_> = cleaned.pages.iter().map(|p| &p.image).collect();
-    let reading = engine.read(&images, job)?;
-    let (mut score, whole) = assemble(&reading)?;
-    let mut places = Places::of(&reading);
-    let mut doubtful = doubtful_pages(&score, images.len());
-    // Sur une photo, un nombre au-dessus d'un silence échappe facilement à la lecture.
-    for page in uncounted_pages(&score, &places) {
-        if cleaned.pages.get(page).is_some_and(|p| p.bent) && !doubtful.contains(&page) {
-            doubtful.push(page);
-        }
-    }
-    doubtful.sort_unstable();
-    if !doubtful.is_empty() {
-        // Une image un peu différente n'est pas lue avec les mêmes fautes.
-        let again: Vec<_> = doubtful.iter().map(|i| &cleaned.pages[*i].other).collect();
-        match engine.read_again(&again, job) {
-            Ok(second) => {
-                lend_pages(&mut score, &second, &doubtful);
-                let pages = Places::of(&second).first.into_iter();
-                places.again = pages
-                    .filter_map(|(i, layout)| Some((*doubtful.get(i)?, layout)))
-                    .collect();
-            }
-            Err(Error::Cancelled) => return Err(Error::Cancelled),
-            // La première lecture suffit.
-            Err(_) => {}
-        }
-    }
+    let (score, whole, places) = read_pages(&mut cleaned, engine, job)?;
     job.step(Stage::Check, 0.0)?;
     let sheet = understand(score, whole, &places, cleaned, title.as_deref(), &name)?;
     job.step(Stage::Check, 1.0)?;
     Ok(sheet)
 }
 
-/// Réunit ce que le moteur a lu en un seul document.
-fn assemble(reading: &Reading) -> Result<(Element, Vec<Issue>)> {
+/// Lit les pages nettoyées, puis relit celles qui ont résisté et celles qui semblent fausses.
+/// Une page que le moteur ne sait pas lire est mise de côté.
+fn read_pages(
+    cleaned: &mut Cleaned,
+    engine: &Engine,
+    job: &Job,
+) -> Result<(Element, Vec<Issue>, Places)> {
+    let images: Vec<_> = cleaned.pages.iter().map(|p| &p.image).collect();
+    let first = engine.read(&images, job)?;
+    // Désormais, une page est désignée par son rang parmi celles qui sont lues.
+    let read = present(images.len(), &first.lost);
+    let mut places = Places::of(&first);
+    let mut score = assemble(&first)?;
+    let mut doubtful = Vec::new();
+    if let Some((score, _)) = &score {
+        doubtful = doubtful_pages(score, read.len());
+        // Sur une photo, un nombre au-dessus d'un silence échappe facilement à la lecture.
+        for page in uncounted_pages(score, &places) {
+            let bent = read.get(page).is_some_and(|p| cleaned.pages[*p].bent);
+            if bent && !doubtful.contains(&page) {
+                doubtful.push(page);
+            }
+        }
+    }
+    let mut again: Vec<usize> = doubtful.iter().map(|rank| read[*rank]).collect();
+    again.extend(&first.lost);
+    again.sort_unstable();
+    let mut pages = read.clone();
+    if !again.is_empty() {
+        // Une image un peu différente n'est pas lue avec les mêmes fautes.
+        let images: Vec<_> = again.iter().map(|i| &cleaned.pages[*i].other).collect();
+        match engine.read_again(&images, job) {
+            Ok(second) => {
+                let found = present(again.len(), &second.lost);
+                let found: Vec<usize> = found.into_iter().map(|i| again[i]).collect();
+                let layouts = Places::of(&second).first;
+                if let Some((other, _)) = assemble(&second)? {
+                    score = match score {
+                        Some((mut own, mut whole)) => {
+                            lend_pages(&mut own, &read, &other, &found);
+                            let rescued = split::weave(&own, &read, &other, &found);
+                            if let Some((all, issues)) = rescued {
+                                own = all;
+                                whole.extend(issues);
+                                pages.extend(found.iter().filter(|p| first.lost.contains(p)));
+                            }
+                            Some((own, whole))
+                        }
+                        None => {
+                            pages.clone_from(&found);
+                            Some((other, Vec::new()))
+                        }
+                    };
+                }
+                pages.sort_unstable();
+                places = places.renumber(&read, &pages);
+                for (rank, layout) in layouts {
+                    let page = found[rank];
+                    let Ok(now) = pages.binary_search(&page) else {
+                        continue;
+                    };
+                    if read.contains(&page) {
+                        places.again.insert(now, layout);
+                    } else {
+                        places.first.insert(now, layout);
+                    }
+                }
+            }
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) if score.is_none() => return Err(e),
+            // La première lecture suffit.
+            Err(_) => {}
+        }
+    }
+    let Some((score, whole)) = score else {
+        return Err(Error::Sheet(first.trouble.unwrap_or_else(|| {
+            text!("Aucune musique n'a été lue.", "No music was read.")
+        })));
+    };
+    cleaned.set_aside(&pages);
+    Ok((score, whole, places))
+}
+
+/// Rangs de 0 à `count`, sauf ceux qui manquent.
+fn present(count: usize, lost: &[usize]) -> Vec<usize> {
+    (0..count).filter(|i| !lost.contains(i)).collect()
+}
+
+/// Réunit ce que le moteur a lu en un seul document. Rien s'il n'a rien lu.
+fn assemble(reading: &Reading) -> Result<Option<(Element, Vec<Issue>)>> {
     let documents = reading
         .movements
         .iter()
         .map(|m| xml::read(m))
         .collect::<Result<Vec<_>>>()?;
-    split::merge(documents)
-        .ok_or_else(|| Error::Sheet(text!("Aucune musique n'a été lue.", "No music was read.")))
+    Ok(split::merge(documents))
 }
 
 /// Pages où des mesures ne tombent pas juste. Vide si les pages lues ne se reconnaissent pas.
@@ -211,18 +272,21 @@ fn uncounted_pages(score: &Element, places: &Places) -> Vec<usize> {
         .collect()
 }
 
-/// Prend dans une seconde lecture les mesures que la première a mal lues.
-fn lend_pages(score: &mut Element, second: &Reading, pages: &[usize]) {
-    let Ok((other, _)) = assemble(second) else {
-        return;
-    };
-    let (own, theirs) = (split::page_ranges(score), split::page_ranges(&other));
-    if theirs.len() != pages.len() || score.all("part").count() != other.all("part").count() {
+/// Prend dans une seconde lecture les mesures que la première a mal lues. `pages` et `others`
+/// disent à quelle page correspond chacune des leurs.
+fn lend_pages(score: &mut Element, pages: &[usize], other: &Element, others: &[usize]) {
+    let (own, theirs) = (split::page_ranges(score), split::page_ranges(other));
+    if own.len() != pages.len()
+        || theirs.len() != others.len()
+        || score.all("part").count() != other.all("part").count()
+    {
         return;
     }
     for (part, donor) in score.all_mut("part").zip(other.all("part")) {
-        for (page, range) in pages.iter().zip(&theirs) {
-            collate::lend(part, own[*page].clone(), donor, range.clone());
+        for (page, range) in others.iter().zip(&theirs) {
+            if let Ok(rank) = pages.binary_search(page) {
+                collate::lend(part, own[rank].clone(), donor, range.clone());
+            }
         }
     }
 }
@@ -236,13 +300,29 @@ struct Places {
 }
 
 impl Places {
+    /// Pages désignées par leur rang parmi celles qui ont été lues.
     fn of(reading: &Reading) -> Self {
+        let layouts = reading.project.as_deref().map(locate::layouts);
+        let missing = |page: usize| reading.lost.iter().filter(|l| **l < page).count();
         Self {
-            first: reading
-                .project
-                .as_deref()
-                .map(locate::layouts)
-                .unwrap_or_default(),
+            first: layouts
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(page, _)| !reading.lost.contains(page))
+                .map(|(page, layout)| (page - missing(page), layout))
+                .collect(),
+            again: BTreeMap::new(),
+        }
+    }
+
+    /// Les mêmes, quand d'autres pages viennent s'intercaler.
+    fn renumber(self, before: &[usize], after: &[usize]) -> Self {
+        let now = |rank: usize| after.binary_search(before.get(rank)?).ok();
+        let first = self.first.into_iter();
+        Self {
+            first: first
+                .filter_map(|(rank, layout)| Some((now(rank)?, layout)))
+                .collect(),
             again: BTreeMap::new(),
         }
     }
@@ -304,25 +384,7 @@ fn understand(
         write_headers(&mut score, places);
     }
     let mut notices: Vec<Text> = whole.into_iter().map(|i| i.text).collect();
-    if !cleaned.skipped.is_empty() {
-        let list: Vec<String> = cleaned
-            .skipped
-            .iter()
-            .map(|i| (i + 1).to_string())
-            .collect();
-        notices.push(match list.len() {
-            1 => text!(
-                "La page {} n’a pas de portée : elle a été laissée de côté.",
-                "Page {} has no staff: it was left out.",
-                list[0]
-            ),
-            _ => text!(
-                "Les pages {} n’ont pas de portée : elles ont été laissées de côté.",
-                "Pages {} have no staff: they were left out.",
-                list.join(", ")
-            ),
-        });
-    }
+    notices.extend(left_out(&cleaned));
     let found = split::split(score);
     let mut parts = Vec::new();
     for part in found {
@@ -341,6 +403,8 @@ fn understand(
             })
             .collect();
         let several = copies.len() > 1;
+        let headings: Vec<Heading> = copies.iter().map(names::heading).collect();
+        let mark = copies.iter().find_map(tempo::printed);
         let Some((mut score, borrowed)) = collate::combine(copies) else {
             continue;
         };
@@ -373,7 +437,11 @@ fn understand(
         for blank in rests.blank.iter().filter_map(|b| place(*b)) {
             fixes.push(Issue::blank(blank + 1));
         }
-        let mut part = describe(score, document, file, fixes);
+        if let Some(part) = score.child_mut("part") {
+            tempo::mend(part, mark.as_ref());
+        }
+        let heading = Heading::best(&headings);
+        let mut part = describe(score, heading, document, file, fixes);
         part.frames = rests
             .origin
             .iter()
@@ -403,6 +471,45 @@ fn understand(
     })
 }
 
+/// Pages du fichier qui ne sont pas dans la partition, et pourquoi.
+fn left_out(cleaned: &Cleaned) -> Vec<Text> {
+    let list = |pages: &[usize]| -> Vec<String> {
+        let mut numbers: Vec<usize> = pages.iter().map(|i| i + 1).collect();
+        numbers.dedup();
+        numbers.iter().map(usize::to_string).collect()
+    };
+    let mut out = Vec::new();
+    match list(&cleaned.skipped).as_slice() {
+        [] => {}
+        [page] => out.push(text!(
+            "La page {page} n’a pas de portée : elle a été laissée de côté.",
+            "Page {page} has no staff: it was left out."
+        )),
+        pages => out.push(text!(
+            "Les pages {} n’ont pas de portée : elles ont été laissées de côté.",
+            "Pages {} have no staff: they were left out.",
+            pages.join(", ")
+        )),
+    }
+    match list(&cleaned.unread).as_slice() {
+        [] => {}
+        [page] => out.push(text!(
+            "Le moteur de lecture n’a pas su déchiffrer la page {page} : il manque sa musique. \
+             Essayez de la scanner de nouveau.",
+            "The reading engine could not make out page {page}: its music is missing. Try \
+             scanning it again."
+        )),
+        pages => out.push(text!(
+            "Le moteur de lecture n’a pas su déchiffrer les pages {} : il manque leur musique. \
+             Essayez de les scanner de nouveau.",
+            "The reading engine could not make out pages {}: their music is missing. Try scanning \
+             them again.",
+            pages.join(", ")
+        )),
+    }
+    out
+}
+
 fn measures(score: &Element) -> usize {
     score.child("part").map_or(0, |p| p.all("measure").count())
 }
@@ -417,11 +524,11 @@ fn has_notes(score: &Element) -> bool {
 /// Nomme et contrôle une partie.
 fn describe(
     mut score: Element,
+    heading: Heading,
     document: Option<&str>,
     file: &str,
     mut issues: Vec<Issue>,
 ) -> Part {
-    let heading = names::heading(&score);
     let title = heading
         .title
         .or_else(|| document.map(str::to_owned))
@@ -499,7 +606,10 @@ pub fn import(data: &[u8], file: &str) -> Result<Sheet> {
     let parts: Vec<Part> = found
         .into_iter()
         .filter(has_notes)
-        .map(|score| describe(score, None, file, Vec::new()))
+        .map(|score| {
+            let heading = names::heading(&score);
+            describe(score, heading, None, file, Vec::new())
+        })
         .collect();
     if parts.is_empty() {
         return Err(Error::Sheet(text!(
@@ -685,6 +795,7 @@ mod tests {
                 })
                 .collect(),
             skipped: vec![2],
+            unread: Vec::new(),
         }
     }
 
@@ -696,7 +807,8 @@ mod tests {
     fn reading(score: &Element) -> Reading {
         Reading {
             movements: vec![score.to_document().into_bytes()],
-            project: Some(project(&[SHEET])),
+            project: Some(project(SHEET)),
+            ..Reading::default()
         }
     }
 
@@ -706,7 +818,7 @@ mod tests {
         title: Option<&str>,
         file: &str,
     ) -> Result<Sheet> {
-        let (score, whole) = assemble(reading)?;
+        let (score, whole) = assemble(reading)?.unwrap();
         understand(score, whole, &Places::of(reading), cleaned, title, file)
     }
 
@@ -732,7 +844,7 @@ mod tests {
         // La seconde lecture ne porte que sur la page 2.
         let start = format!("{START}{}", whole("E5"));
         let again = score(&[&start, &whole("F5"), &whole("G5"), &whole("A5")]);
-        lend_pages(&mut read, &reading(&again), &[1]);
+        lend_pages(&mut read, &[0, 4], &again, &[4]);
         assert!(doubtful_pages(&read, 2).is_empty());
         assert_eq!(read, measures(&whole("F5")));
     }
@@ -779,8 +891,128 @@ mod tests {
     fn rien_a_lire() {
         let silent = score(&[&(START.to_owned() + &note("r", 8))]);
         assert!(understood(&reading(&silent), cleaned(1), None, "x").is_err());
-        let none = Reading::default();
-        assert!(understood(&none, cleaned(1), None, "x").is_err());
+        assert!(assemble(&Reading::default()).unwrap().is_none());
+    }
+
+    /// Un faux moteur, qui rend à chaque lancement les fichiers du suivant de ces dossiers. Un
+    /// fichier « echec » le fait échouer, comme quand une page l'a arrêté.
+    #[cfg(unix)]
+    fn fake_engine(dir: &Path, runs: &[&[(&str, &[u8])]]) -> Engine {
+        use std::os::unix::fs::PermissionsExt;
+        for (i, files) in runs.iter().enumerate() {
+            let run = dir.join("rendu").join(i.to_string());
+            std::fs::create_dir_all(&run).unwrap();
+            for (name, data) in *files {
+                std::fs::write(run.join(name), data).unwrap();
+            }
+        }
+        let java = dir.join("audiveris-5.11.0/runtime/bin/java");
+        std::fs::create_dir_all(java.parent().unwrap()).unwrap();
+        let script = "#!/bin/sh\n\
+            n=$(cat compte 2>/dev/null || echo 0); echo $((n + 1)) > compte\n\
+            cp ../rendu/$n/* sortie/\n\
+            [ -f sortie/echec ] || exit 0\n\
+            rm sortie/echec\n\
+            echo 'WARN  [pages#2]  Book 2044 | Error processing stub java.lang.Oups: rien'\n\
+            echo 'WARN  []  Main 307  | Exit forced. Failure'\n\
+            exit 1\n";
+        std::fs::write(&java, script).unwrap();
+        std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Engine::new(dir)
+    }
+
+    /// Une page d'une mesure par note.
+    fn pages(notes: &[&str]) -> Vec<u8> {
+        let measures: Vec<String> = notes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| match i {
+                0 => format!("{START}{}", note(n, 8)),
+                _ => format!("<print new-page=\"yes\"/>{}", note(n, 8)),
+            })
+            .collect();
+        let measures: Vec<&str> = measures.iter().map(String::as_str).collect();
+        score(&measures).to_document().into_bytes()
+    }
+
+    #[cfg(unix)]
+    fn read_with(runs: &[&[(&str, &[u8])]], count: usize) -> Result<(Element, Places, Cleaned)> {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = fake_engine(dir.path(), runs);
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut cleaned = cleaned(count);
+        let job = Job::new(&|_, _| {}, &cancel);
+        let (score, _, places) = read_pages(&mut cleaned, &engine, &job)?;
+        Ok((score, places, cleaned))
+    }
+
+    #[cfg(unix)]
+    fn played(score: &Element) -> Vec<i32> {
+        let bars = music::bars(score.child("part").unwrap());
+        let notes = bars.iter().flat_map(|b| &b.notes);
+        notes.filter_map(|n| n.pitch).collect()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn une_page_qui_resiste_est_relue_a_sa_place() {
+        use crate::project::tests::project;
+        let (broken, alone) = (project(&[true, false, true]), project(&[true]));
+        let (score, places, cleaned) = read_with(
+            &[
+                &[("pages.omr", &broken), ("echec", b"")],
+                &[("reste.mxl", &pages(&["C5", "E5"]))],
+                &[("pages.omr", &alone), ("pages.mxl", &pages(&["D5"]))],
+            ],
+            3,
+        )
+        .unwrap();
+        assert_eq!(played(&score), [72, 74, 76]);
+        assert_eq!(split::page_ranges(&score), [0..1, 1..2, 2..3]);
+        assert_eq!(places.first.len(), 3);
+        assert!(places.again.is_empty() && cleaned.unread.is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn une_page_illisible_n_empeche_pas_de_lire_les_autres() {
+        use crate::project::tests::project;
+        let (score, places, cleaned) = read_with(
+            &[
+                &[
+                    ("pages.omr", &project(&[true, false, true])),
+                    ("echec", b""),
+                ],
+                &[("reste.mxl", &pages(&["C5", "E5"]))],
+                &[("pages.omr", &project(&[false])), ("echec", b"")],
+            ],
+            3,
+        )
+        .unwrap();
+        assert_eq!(played(&score), [72, 76]);
+        assert_eq!(places.first.keys().collect::<Vec<_>>(), [&0, &1]);
+        assert_eq!(cleaned.unread, [1]);
+        let kept: Vec<usize> = cleaned.pages.iter().map(|p| p.index).collect();
+        assert_eq!(kept, [0, 2]);
+        assert!(left_out(&cleaned)[1].fr.contains("déchiffrer la page 2"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn explique_pourquoi_rien_n_est_lu() {
+        let failed: &[(&str, &[u8])] = &[("echec", b"")];
+        let error = read_with(&[failed, failed], 1).err().unwrap().to_string();
+        assert!(error.contains("java.lang.Oups"), "{error}");
+        assert!(!error.contains("Exit forced") && !error.contains("Book 2044"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn la_seconde_lecture_peut_suffire() {
+        let (score, _, cleaned) =
+            read_with(&[&[("echec", b"")], &[("pages.mxl", &pages(&["G4"]))]], 1).unwrap();
+        assert_eq!(played(&score), [67]);
+        assert!(cleaned.unread.is_empty());
     }
 
     #[test]

@@ -4,7 +4,6 @@
 //! première partition, puis extrait sans installation. Tout ce qu'il écrit reste dans le
 //! dossier de l'application.
 
-use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,14 +16,15 @@ use chantepart_core::project::write_atomic;
 use chantepart_core::{Error, Result, Text, text};
 use image::GrayImage;
 
-use crate::package;
+use crate::{package, project};
 
 const VERSION: &str = "audiveris-5.11.0";
 /// Étapes d'Audiveris pour une page.
 const STEPS: usize = 20;
 /// Au-delà, Audiveris est arrêté.
 const PATIENCE: Duration = Duration::from_secs(45 * 60);
-const LOG_LINES: usize = 40;
+/// Lignes du journal gardées, parmi celles qui signalent un ennui.
+const LOG_LINES: usize = 400;
 
 #[cfg(not(windows))]
 const PACKAGE: ModelInfo = ModelInfo {
@@ -108,6 +108,17 @@ pub struct Reading {
     pub movements: Vec<Vec<u8>>,
     /// Projet Audiveris : il donne la place des mesures sur les pages.
     pub project: Option<Vec<u8>>,
+    /// Pages qu'il n'a pas su lire, à partir de 0 : elles manquent aux mouvements.
+    pub lost: Vec<usize>,
+    /// Pourquoi, quand des pages manquent.
+    pub trouble: Option<Text>,
+}
+
+/// Comment une exécution d'Audiveris s'est terminée.
+struct Ending {
+    success: bool,
+    /// Ce que son journal signale.
+    log: Vec<String>,
 }
 
 impl Engine {
@@ -209,7 +220,7 @@ impl Engine {
         result
     }
 
-    /// Lit des pages déjà nettoyées.
+    /// Lit des pages déjà nettoyées. Une page qui résiste n'empêche pas de lire les autres.
     pub fn read(&self, pages: &[&GrayImage], job: &Job) -> Result<Reading> {
         self.attempt(pages, job, Stage::Read)
     }
@@ -224,21 +235,56 @@ impl Engine {
         let _ = std::fs::remove_dir_all(work.join("sortie"));
         std::fs::create_dir_all(work.join("sortie")).map_err(|e| Error::file(&work, e))?;
         write_atomic(&work.join("pages.tif"), &tiff(pages)?)?;
-        let result = self.launch(&work, pages.len(), job, stage).and_then(|log| {
-            let reading = collect(&work.join("sortie"))?;
-            if reading.movements.is_empty() {
-                return Err(nothing(&log));
-            }
-            Ok(reading)
-        });
+        let result = self.recognize(&work, pages.len(), job, stage);
         let _ = std::fs::remove_file(work.join("pages.tif"));
         let _ = std::fs::remove_dir_all(work.join("sortie"));
         result
     }
 
-    /// Lance Audiveris et suit son avancement. Rend la fin de son journal.
-    fn launch(&self, work: &Path, pages: usize, job: &Job, stage: Stage) -> Result<String> {
-        job.step(stage, 0.0)?;
+    fn recognize(&self, work: &Path, pages: usize, job: &Job, stage: Stage) -> Result<Reading> {
+        let output = work.join("sortie");
+        let steps = STEPS * pages;
+        let ending = self.launch(work, "pages.tif", |done| {
+            job.step(stage, (done as f32 / steps.max(1) as f32).min(0.99))
+        })?;
+        let mut reading = collect(&output)?;
+        if ending.success && !reading.movements.is_empty() {
+            return Ok(reading);
+        }
+        reading.trouble = Some(trouble(&ending));
+        reading.lost = reading
+            .project
+            .as_deref()
+            .and_then(project::missed)
+            .unwrap_or_default();
+        reading.lost.retain(|page| *page < pages);
+        if reading.lost.is_empty() {
+            reading.lost = (0..pages).collect();
+        }
+        if reading.lost.len() >= pages {
+            return Ok(reading);
+        }
+        // Les autres pages sont lues : il ne reste qu'à les exporter.
+        let rest = project::without_missed(reading.project.as_deref().unwrap_or_default())?;
+        write_atomic(&output.join("reste.omr"), &rest)?;
+        self.launch(work, "sortie/reste.omr", |_| job.step(stage, 0.99))?;
+        let _ = std::fs::remove_file(output.join("reste.omr"));
+        reading.movements = collect(&output)?.movements;
+        if reading.movements.is_empty() {
+            reading.lost = (0..pages).collect();
+        }
+        Ok(reading)
+    }
+
+    /// Lance Audiveris sur un fichier. `advance` reçoit le nombre d'étapes franchies ; une erreur
+    /// de sa part arrête tout.
+    fn launch(
+        &self,
+        work: &Path,
+        input: &str,
+        mut advance: impl FnMut(usize) -> Result<()>,
+    ) -> Result<Ending> {
+        advance(0)?;
         let mut command = Command::new(self.java());
         // Chemins relatifs : un nom d'utilisateur accentué ne gêne ni Java ni Tesseract.
         command
@@ -273,10 +319,13 @@ impl Engine {
                 "-constant",
                 // Sans hampe pour la confirmer, une ronde photographiée serait écartée.
                 "org.audiveris.omr.sheet.note.NoteHeadsBuilder.stemLessBoost=0.38",
+                "-constant",
+                // Au-delà de la première hypothèse, une marque « ♩ = 128 » le fait planter.
+                "org.audiveris.omr.sig.inter.MetronomeInter.maxEvaluationRank=1",
                 "-output",
                 "sortie",
                 "--",
-                "pages.tif",
+                input,
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -317,12 +366,12 @@ impl Engine {
                 "The reading engine could not start: {e}"
             ))
         })?;
-        follow(child, pages, job, stage)
+        follow(child, advance)
     }
 }
 
 /// Suit un processus jusqu'à sa fin, et l'arrête si l'utilisateur annule.
-fn follow(mut child: Child, pages: usize, job: &Job, stage: Stage) -> Result<String> {
+fn follow(mut child: Child, mut advance: impl FnMut(usize) -> Result<()>) -> Result<Ending> {
     let (sender, lines) = channel();
     let mut threads = Vec::new();
     let outputs: [Option<Box<dyn Read + Send>>; 2] = [
@@ -342,23 +391,21 @@ fn follow(mut child: Child, pages: usize, job: &Job, stage: Stage) -> Result<Str
     }
     drop(sender);
 
-    let mut log: VecDeque<String> = VecDeque::new();
+    let mut log: Vec<String> = Vec::new();
     let mut steps = 0;
     let started = Instant::now();
     let outcome = loop {
         match lines.recv_timeout(Duration::from_millis(200)) {
             Ok(line) => {
                 steps += usize::from(line.contains("StepMonitoring"));
-                if log.len() == LOG_LINES {
-                    log.pop_front();
+                if log.len() < LOG_LINES && tells(&line) {
+                    log.push(line);
                 }
-                log.push_back(line);
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break Ok(()),
         }
-        let ratio = steps as f32 / (STEPS * pages.max(1)) as f32;
-        if let Err(e) = job.step(stage, ratio.min(0.99)) {
+        if let Err(e) = advance(steps) {
             break Err(e);
         }
         if started.elapsed() > PATIENCE {
@@ -376,54 +423,51 @@ fn follow(mut child: Child, pages: usize, job: &Job, stage: Stage) -> Result<Str
         let _ = thread.join();
     }
     outcome?;
-    let log = log.make_contiguous().join("\n");
-    match status {
-        Ok(status) if status.success() => Ok(log),
-        _ => Err(broken(&log)),
-    }
-}
-
-/// Dernière ligne parlante du journal.
-fn reason(log: &str) -> String {
-    log.lines()
-        .rev()
-        .find(|l| {
-            ["Error", "Exception", "WARN", "SEVERE", "error"]
-                .iter()
-                .any(|w| l.contains(w))
-        })
-        .unwrap_or_default()
-        .chars()
-        .take(200)
-        .collect()
-}
-
-fn broken(log: &str) -> Error {
-    let reason = reason(log);
-    let Text { fr, en } = if log.contains("OutOfMemoryError") {
-        text!(
-            "la mémoire a manqué, essayez avec moins de pages à la fois",
-            "not enough memory, try fewer pages at a time"
-        )
-    } else if reason.is_empty() {
-        text!("arrêt inattendu", "unexpected stop")
-    } else {
-        Text::raw(reason)
-    };
-    Error::Sheet(Text {
-        fr: format!("La lecture de la partition a échoué : {fr}."),
-        en: format!("Reading the score failed: {en}."),
+    Ok(Ending {
+        success: status.is_ok_and(|s| s.success()),
+        log,
     })
 }
 
-fn nothing(log: &str) -> Error {
-    if log.contains("OutOfMemoryError") {
-        return broken(log);
+/// Ligne du journal qui signale un ennui. La pile d'appels qui la suit n'apprend rien de plus, ni
+/// la dernière ligne, qui annonce seulement l'arrêt.
+fn tells(line: &str) -> bool {
+    !line.starts_with(char::is_whitespace)
+        && !line.contains("Exit forced")
+        && ["Error", "Exception", "WARN", "SEVERE"]
+            .iter()
+            .any(|w| line.contains(w))
+}
+
+/// Ce qui a empêché de lire, pour l'utilisateur.
+fn trouble(ending: &Ending) -> Text {
+    let said = |word: &str| ending.log.iter().find(|l| l.contains(word));
+    if said("OutOfMemoryError").is_some() {
+        return text!(
+            "La mémoire a manqué : essayez avec moins de pages à la fois.",
+            "Not enough memory: try fewer pages at a time."
+        );
     }
-    Error::Sheet(text!(
-        "Aucune musique n'a été lue. Vérifiez que l'image est nette, bien éclairée et prise de face.",
-        "No music was read. Check that the image is sharp, well lit and taken straight on."
-    ))
+    let Some(line) = said("Exception").or_else(|| said("Error")) else {
+        return text!(
+            "Aucune musique n'a été lue. Vérifiez que l'image est nette, bien éclairée et prise \
+             de face.",
+            "No music was read. Check that the image is sharp, well lit and taken straight on."
+        );
+    };
+    // « WARN [pages#2] Book 2044 | Error processing stub java.lang… » : la fin suffit.
+    let detail: String = line
+        .rsplit_once(" | ")
+        .map_or(line.as_str(), |(_, said)| said)
+        .chars()
+        .take(160)
+        .collect();
+    text!(
+        "Le moteur de lecture n'a pas su déchiffrer ces pages. Une image plus nette, ou un autre \
+         scan, peut suffire. (Détail : {detail})",
+        "The reading engine could not make out these pages. A sharper image, or another scan, may \
+         be enough. (Detail: {detail})"
+    )
 }
 
 /// Rassemble les fichiers produits.
@@ -458,6 +502,7 @@ fn collect(folder: &Path) -> Result<Reading> {
             .find(|p| kind(p) == "omr")
             .map(load)
             .transpose()?,
+        ..Reading::default()
     })
 }
 
@@ -498,7 +543,6 @@ fn tiff(pages: &[&GrayImage]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn range_les_mouvements() {
@@ -543,31 +587,29 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn suit_l_avancement_et_les_echecs() {
-        let seen = std::sync::Mutex::new(Vec::new());
-        let report = |_: Stage, ratio: f32| seen.lock().unwrap().push(ratio);
-        let cancel = AtomicBool::new(false);
-        let job = Job::new(&report, &cancel);
+        let mut seen = 0;
+        let advance = |steps: usize| {
+            seen = steps;
+            Ok(())
+        };
         let script = "for i in 1 2 3 4 5; do echo INFO StepMonitoring; done";
-        follow(shell(script), 1, &job, Stage::Read).unwrap();
-        assert!((seen.lock().unwrap().last().unwrap() - 0.25).abs() < 1e-3);
+        assert!(follow(shell(script), advance).unwrap().success);
+        assert_eq!(seen, 5);
 
         let failed = follow(
-            shell("echo java.lang.OutOfMemoryError >&2; exit 1"),
-            1,
-            &job,
-            Stage::Read,
-        );
-        assert!(failed.unwrap_err().to_string().contains("mémoire"));
+            shell("echo java.lang.OutOfMemoryError >&2; echo '\tat Error'; exit 1"),
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert!(!failed.success && failed.log.len() == 1);
+        assert!(trouble(&failed).fr.contains("mémoire"));
     }
 
     #[test]
     #[cfg(unix)]
     fn s_arrete_quand_on_annule() {
-        let report = |_: Stage, _: f32| {};
-        let cancel = AtomicBool::new(true);
         let started = Instant::now();
-        let job = Job::new(&report, &cancel);
-        let stopped = follow(shell("exec sleep 30"), 1, &job, Stage::Read);
+        let stopped = follow(shell("exec sleep 30"), |_| Err(Error::Cancelled));
         assert!(matches!(stopped, Err(Error::Cancelled)));
         assert!(started.elapsed() < Duration::from_secs(5));
     }

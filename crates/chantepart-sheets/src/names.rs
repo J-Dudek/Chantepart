@@ -35,9 +35,52 @@ pub fn normalize(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Texte sans les poussières du scan, lues comme des points ou des tirets isolés.
 fn clean(text: &str) -> Option<String> {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!text.is_empty()).then_some(text)
+    let dust = |word: &&str| word.chars().all(|c| "_.,;:'’‘`´~|¨°·•".contains(c));
+    let words: Vec<&str> = text.split_whitespace().filter(|w| !dust(w)).collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// Un même texte, imprimé sur plusieurs pages, n'est pas toujours lu pareil : chaque page prend
+/// la lecture la plus proche de toutes les autres. `likeness` va de 0 à 1. Les noms des parties,
+/// qui diffèrent vraiment, n'y changent pas.
+pub fn agree(score: &mut Element, likeness: impl Fn(&str, &str) -> f32) {
+    /// Ressemblance à partir de laquelle deux lectures sont celles d'un même texte.
+    const SAME: f32 = 0.7;
+    const LETTERS: usize = 6;
+    let known: Vec<String> = credits(score)
+        .into_iter()
+        .map(|c| c.text)
+        .filter(|t| t.chars().filter(|c| c.is_alphabetic()).count() >= LETTERS)
+        .filter(|t| !names_part(t) && mend(t).is_none())
+        // Un numéro distingue deux textes, sauf dans un tempo.
+        .filter(|t| t.contains('=') || !t.contains(char::is_numeric))
+        .collect();
+    // Ressemblance de chaque lecture avec toutes les autres, la sienne comprise.
+    let votes: Vec<f32> = known
+        .iter()
+        .map(|text| {
+            let near = known.iter().map(|k| likeness(k, text));
+            near.filter(|l| *l >= SAME).sum()
+        })
+        .collect();
+    for credit in score.all_mut("credit") {
+        for words in credit.all_mut("credit-words") {
+            let own = clean(&words.text());
+            let Some(own) = known.iter().position(|k| Some(k) == own.as_ref()) else {
+                continue;
+            };
+            let best = (0..known.len())
+                .filter(|i| likeness(&known[*i], &known[own]) >= SAME)
+                .max_by(|a, b| votes[*a].total_cmp(&votes[*b]));
+            if let Some(best) = best
+                && votes[best] > votes[own] + 1e-3
+            {
+                words.set_text(known[best].as_str());
+            }
+        }
+    }
 }
 
 /// Tonalité écrite dans un nom : « Sib », « en Mi♭ », « in F »…
@@ -124,6 +167,69 @@ fn names_part(text: &str) -> bool {
     find_instrument(text).is_some() || is_percussion(text)
 }
 
+/// Un mot réduit à ses traits : un scan moyen confond « in », « m » et « nn », ou « e » et « c »,
+/// mais pas un jambage et un rond.
+fn strokes(word: &str) -> String {
+    let drawn = |c: char| match c {
+        'm' => "iii",
+        'n' | 'u' | 'h' => "ii",
+        'i' | 'l' | 'r' | 't' | 'f' | 'j' | '1' => "i",
+        'e' | 'c' | 'o' | '0' => "c",
+        _ => "",
+    };
+    word.chars()
+        .flat_map(|c| match drawn(c) {
+            "" => vec![c],
+            drawn => drawn.chars().collect(),
+        })
+        .collect()
+}
+
+/// Corrige un nom d'instrument mal lu : « Clarmet 1 » est « Clarinet 1 ».
+fn mend(text: &str) -> Option<String> {
+    /// Un mot plus court ressemble à trop d'autres.
+    const LETTERS: usize = 6;
+    const ROUNDS: usize = 3;
+    let like = |a: &str, b: &str| {
+        let (a, b) = (strokes(a), strokes(b));
+        let rounds = |drawn: &str| drawn.chars().filter(|c| *c != 'i').collect::<String>();
+        // Jambages entre les ronds : on en manque un, ou on en voit un de trop.
+        let stems =
+            |drawn: &str| -> Vec<usize> { drawn.split(|c| c != 'i').map(str::len).collect() };
+        let same = rounds(&a) == rounds(&b) && rounds(&a).len() >= ROUNDS;
+        let gaps = || stems(&a).into_iter().zip(stems(&b));
+        same && gaps().map(|(a, b)| a.abs_diff(b)).sum::<usize>() <= usize::from(b.len() >= 9)
+    };
+    let known = || {
+        instrument::all()
+            .iter()
+            .flat_map(|i| &i.aliases)
+            .flat_map(|a| a.split(' '))
+            .filter(|w| w.len() >= LETTERS)
+    };
+    let mut mended = false;
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| {
+            // Une poussière se lit comme une apostrophe, au milieu d'un mot.
+            let plain = normalize(&word.replace(['\'', '\u{2018}', '\u{2019}', '"', '`'], ""));
+            if plain.len() + 1 < LETTERS {
+                return word.to_owned();
+            }
+            match known().find(|w| like(&plain, w)) {
+                Some(name) => {
+                    mended = true;
+                    let (first, rest) = name.split_at(1);
+                    first.to_uppercase() + rest
+                }
+                None => word.to_owned(),
+            }
+        })
+        .collect();
+    let text = words.join(" ");
+    (mended && names_part(&text)).then_some(text)
+}
+
 /// Texte imprimé hors des portées.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Credit {
@@ -172,16 +278,22 @@ pub fn credit_page(credit: &Element) -> usize {
 }
 
 /// Nom de la partie imprimé sur la page : le premier texte qui nomme un instrument.
-pub fn printed_part(credits: &[Credit]) -> Option<&Credit> {
+pub fn printed_part(credits: &[Credit]) -> Option<String> {
+    const LONGEST: usize = 40;
     // Un titre peut contenir un nom d'instrument (« Concerto pour trompette ») : les gros
     // caractères sont écartés s'il y a mieux.
     let largest = credits.iter().map(|c| c.size).fold(0.0, f32::max);
-    let named: Vec<&Credit> = credits.iter().filter(|c| names_part(&c.text)).collect();
-    named
+    // « percussion by J. Reed » nomme un auteur.
+    let named: Vec<&Credit> = credits
         .iter()
-        .find(|c| c.size < largest * 0.95 && c.text.chars().count() < 40)
-        .or_else(|| named.first())
-        .copied()
+        .filter(|c| names_part(&c.text) && stated_role(&c.text).is_none())
+        .collect();
+    let small = |c: &&Credit| c.size < largest * 0.95 && c.text.chars().count() < LONGEST;
+    let clear = named.iter().copied().find(small);
+    clear
+        .map(|c| c.text.clone())
+        .or_else(|| credits.iter().filter(small).find_map(|c| mend(&c.text)))
+        .or_else(|| named.first().map(|c| c.text.clone()))
 }
 
 /// Plus gros texte de la page qui ne soit pas un nom d'instrument : le titre du morceau.
@@ -282,9 +394,16 @@ fn stated_role(text: &str) -> Option<(Role, String)> {
         ));
     }
     let words: Vec<&str> = text.split_whitespace().collect();
-    let link = words.iter().position(|w| {
-        ["by", "par", "de"].contains(&w.to_lowercase().as_str()) || w.ends_with(':')
-    })?;
+    let link = words
+        .iter()
+        .position(|w| ["by", "par", "de"].contains(&w.to_lowercase().as_str()) || w.ends_with(':'));
+    // Le « by » de « Words and Music by » échappe parfois à la lecture.
+    const ALONE: [&str; 4] = ["words and music", "music", "paroles et musique", "musique"];
+    let link = match link {
+        Some(link) => link,
+        None if ALONE.contains(&normalize(text).as_str()) => words.len() - 1,
+        None => return None,
+    };
     let name = words[link + 1..].join(" ");
     let role = normalize(&words[..=link].join(" "));
     const KEYS: [(Role, &[&str]); 3] = [
@@ -341,26 +460,39 @@ pub struct Heading {
     pub part: Option<String>,
 }
 
-pub fn heading(score: &Element) -> Heading {
-    let first: Vec<Credit> = credits(score).into_iter().filter(|c| c.page == 1).collect();
-    let part = score
-        .find(&["part-list", "score-part"])
-        .and_then(|p| p.text_of("part-name"))
-        .filter(|n| !PLACEHOLDERS.contains(&n.as_str()))
-        .or_else(|| printed_part(&first).map(|c| c.text.clone()));
-
-    // Auteurs : ce qui est écrit d'abord, puis ce que le moteur a deviné.
-    let mut lines: Vec<(Option<String>, String)> = first
-        .iter()
-        .map(|c| (c.kind.clone(), c.text.clone()))
-        .collect();
-    if let Some(identification) = score.child("identification") {
-        for creator in identification.all("creator") {
-            if let Some(text) = clean(&creator.text()) {
-                lines.push((creator.attr("type").map(str::to_owned), text));
-            }
+impl Heading {
+    /// Le meilleur de plusieurs exemplaires d'une même partie : la lecture la plus courante, et
+    /// le nom d'auteur le plus complet.
+    pub fn best(copies: &[Self]) -> Self {
+        type Field = fn(&Heading) -> &Option<String>;
+        let pick = |field: Field, complete: bool| {
+            let read: Vec<&String> = copies.iter().filter_map(|c| field(c).as_ref()).collect();
+            let weight = |text: &String| {
+                let votes = read.iter().filter(|t| **t == text).count();
+                (votes, if complete { text.chars().count() } else { 0 })
+            };
+            // À égalité, le premier exemplaire.
+            read.iter()
+                .rev()
+                .max_by_key(|t| weight(t))
+                .map(|t| (*t).clone())
+        };
+        Self {
+            title: pick(|h| &h.title, false),
+            composer: pick(|h| &h.composer, true),
+            arranger: pick(|h| &h.arranger, true),
+            part: pick(|h| &h.part, false),
         }
     }
+}
+
+/// Ligne de l'en-tête, avec le rôle deviné par le moteur.
+type Line = (Option<String>, String);
+
+/// Compositeur et arrangeur : ce qui est écrit d'abord, puis ce que le moteur a deviné.
+fn authors(lines: &[Line]) -> [Option<String>; 2] {
+    let is_part = |text: &str| names_part(text) || mend(text).is_some();
+    let lines: Vec<&Line> = lines.iter().filter(|(_, text)| !is_part(text)).collect();
     let mut found: [Option<String>; 2] = [None, None];
     let mut guessed: [Option<String>; 2] = [None, None];
     let mut below = false;
@@ -382,7 +514,7 @@ pub fn heading(score: &Element) -> Heading {
                 Role::Arranger => 1,
                 Role::Lyricist | Role::Other => continue,
             };
-            if found[slot].is_none() && !name.is_empty() && !names_part(&name) {
+            if found[slot].is_none() && !name.is_empty() && !is_part(&name) {
                 found[slot] = Some(name_case(&name));
             }
         } else if let Some(slot) = match kind.as_deref() {
@@ -390,13 +522,39 @@ pub fn heading(score: &Element) -> Heading {
             Some("arranger") => Some(1),
             _ => None,
         } && guessed[slot].is_none()
-            && !names_part(text)
         {
             guessed[slot] = Some(text.clone());
         }
     }
     let [composer, arranger] = found;
-    let [guessed_composer, guessed_arranger] = guessed;
+    let [other_composer, other_arranger] = guessed;
+    [composer.or(other_composer), arranger.or(other_arranger)]
+}
+
+pub fn heading(score: &Element) -> Heading {
+    let first: Vec<Credit> = credits(score).into_iter().filter(|c| c.page == 1).collect();
+    let part = score
+        .find(&["part-list", "score-part"])
+        .and_then(|p| p.text_of("part-name"))
+        .filter(|n| !PLACEHOLDERS.contains(&n.as_str()))
+        .or_else(|| printed_part(&first));
+
+    let lines: Vec<Line> = first
+        .iter()
+        .map(|c| (c.kind.clone(), c.text.clone()))
+        .collect();
+    let mut stated = authors(&lines);
+    if let Some(identification) = score.child("identification") {
+        // Écrit par le moteur d'après la première page du fichier : moins sûr que la page même.
+        let lines: Vec<Line> = identification
+            .all("creator")
+            .filter_map(|c| Some((c.attr("type").map(str::to_owned), clean(&c.text())?)))
+            .collect();
+        for (name, other) in stated.iter_mut().zip(authors(&lines)) {
+            *name = name.take().or(other);
+        }
+    }
+    let [composer, arranger] = stated;
 
     // Un titre serré contre la première portée passe pour une indication de jeu.
     let mut words = Vec::new();
@@ -433,10 +591,8 @@ pub fn heading(score: &Element) -> Heading {
                 .map(|c| c.text.clone())
         });
     Heading {
-        composer: composer
-            .or(guessed_composer)
-            .filter(|c| Some(c) != title.as_ref()),
-        arranger: arranger.or(guessed_arranger),
+        composer: composer.filter(|c| Some(c) != title.as_ref()),
+        arranger,
         title,
         part,
     }
@@ -487,6 +643,33 @@ mod tests {
             assert!(find_instrument(label).is_none(), "{label}");
         }
         assert!(is_percussion("Caisse claire") && !is_percussion("Trompette"));
+    }
+
+    #[test]
+    fn corrige_les_noms_mal_lus() {
+        for (read, real) in [
+            ("Clarmet 1", "Clarinet 1"),
+            ("Clannet 2", "Clarinet 2"),
+            ("ClaI\u{2018}lIIEÎ 1", "Clarinet 1"),
+            ("2e Trornpette", "2e Trompette"),
+            ("Sax0phone alto", "Saxophone alto"),
+        ] {
+            assert_eq!(mend(read).as_deref(), Some(real), "{read}");
+        }
+        for other in [
+            "Clarinet 1",
+            "Claimed",
+            "Stefani Germanotta",
+            "BAD ROMANCE",
+            "International Copyright Secured",
+            "Words and Music by",
+        ] {
+            let text = mend(other);
+            assert!(
+                text.is_none() || text.as_deref() == Some(other),
+                "{other} : {text:?}"
+            );
+        }
     }
 
     #[test]
@@ -547,6 +730,56 @@ mod tests {
         assert_eq!(found.part.as_deref(), Some("Clarinet 2"));
         assert_eq!(found.composer.as_deref(), Some("Stefani Germanotta"));
         assert_eq!(found.arranger.as_deref(), Some("Jay Dawson"));
+    }
+
+    #[test]
+    fn complete_un_en_tete_mal_lu() {
+        let first = page(&[
+            ("", "BAD ROMANCE", 27.0),
+            ("composer", "Words and Music", 13.0),
+            ("", "ClaI\u{2018}lIIEÎ . _. 1", 16.0),
+            ("composer", "Stefani Germanotta and Nadir Khayat", 13.0),
+            ("composer", "percussion by Jim Reed", 9.0),
+        ]);
+        let second = page(&[
+            ("", "BA. R MANCE _", 27.0),
+            ("lyricist", "Clarmet 1", 18.0),
+            ("composer", "and Nad1r", 13.0),
+        ]);
+        let (first, second) = (heading(&first), heading(&second));
+        assert_eq!(first.part.as_deref(), Some("Clarinet 1"));
+        assert_eq!(
+            first.composer.as_deref(),
+            Some("Stefani Germanotta and Nadir Khayat")
+        );
+        assert_eq!(second.title.as_deref(), Some("BA. R MANCE"));
+        assert_eq!(second.part, first.part);
+        assert_eq!(
+            Heading::best(&[second, first.clone()]).composer,
+            first.composer
+        );
+        assert_eq!(Heading::best(&[]), Heading::default());
+    }
+
+    #[test]
+    fn la_lecture_la_plus_courante_l_emporte() {
+        let credit = |n: usize, text: &str| {
+            format!("<credit page=\"{n}\"><credit-words>{text}</credit-words></credit>")
+        };
+        let texts = [
+            "BAD ROMANCE",
+            "BA. R MANCE",
+            "BAD ROMANCE",
+            "Clarinet 1",
+            "Clarinet 2",
+        ];
+        let all: String = (1..).zip(texts).map(|(n, t)| credit(n, t)).collect();
+        let mut score =
+            crate::xml::parse(&format!("<score-partwise>{all}</score-partwise>")).unwrap();
+        agree(&mut score, |a, b| if a == b { 1.0 } else { 0.8 });
+        let read: Vec<String> = credits(&score).into_iter().map(|c| c.text).collect();
+        assert_eq!(read[1], "BAD ROMANCE");
+        assert_eq!(read[3..], texts[3..]);
     }
 
     #[test]

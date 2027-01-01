@@ -64,8 +64,9 @@ none.
   pages of a single score.
 - **Cleaning**: shadows, skewed, rotated or curved pages, faint lines. Every page is flattened before it is read.
 - **Reading** with [Audiveris](https://github.com/Audiveris/audiveris): notes, rhythms, dynamics, articulations,
-  repeats, multi-measure rests, title and instrument. A file that contains several parts is split, one part per
-  instrument.
+  repeats, multi-measure rests, tempo, title and instrument. A file that contains several parts is split, one
+  part per instrument. A part printed twice per sheet makes only one: the copies complete each other. A page that
+  cannot be read is reported, without losing the others.
 - **Checking**: measures whose length does not add up are read again, then shown in red. One click shows the same
   measure on the original, side by side.
 - **Corrections**: pitch, duration, accidentals, chords, adding and removing notes or measures, key signature,

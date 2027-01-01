@@ -18,6 +18,8 @@ use crate::xml::{Element, Node};
 const TITLE_SIZE: f32 = 0.8;
 /// Ressemblance à partir de laquelle deux textes sont le même, malgré les fautes de lecture.
 const SAME: f32 = 0.82;
+/// Ressemblance de deux exemplaires d'une même page de musique.
+const SAME_MUSIC: f32 = 0.8;
 
 /// Attributs valables jusqu'à nouvel ordre, dans l'ordre où MusicXML les veut.
 const ATTRIBUTES: [&str; 11] = [
@@ -87,6 +89,34 @@ pub fn merge(documents: Vec<Element>) -> Option<(Element, Vec<Issue>)> {
     Some((score, issues))
 }
 
+/// Ajoute à un document les pages d'un autre qui lui manquent, chacune à sa place. `pages` et
+/// `others` disent à quelle page correspond chacune des leurs, dans l'ordre. Rien si les documents
+/// n'ont pas le nombre de pages annoncé.
+pub fn weave(
+    score: &Element,
+    pages: &[usize],
+    other: &Element,
+    others: &[usize],
+) -> Option<(Element, Vec<Issue>)> {
+    let mut all: Vec<(usize, Element)> = Vec::new();
+    for (score, pages) in [(score, pages), (other, others)] {
+        let sheets = sheets(score);
+        if sheets.len() != pages.len() {
+            return None;
+        }
+        for (rank, page) in pages.iter().enumerate() {
+            if !all.iter().any(|(known, _)| known == page) {
+                all.push((*page, extract(score, &sheets, &[rank]).score));
+            }
+        }
+    }
+    if all.len() == pages.len() {
+        return None;
+    }
+    all.sort_by_key(|(page, _)| *page);
+    merge(all.into_iter().map(|(_, score)| score).collect())
+}
+
 fn page_break(measure: &mut Element) {
     if let Some(print) = measure.child_mut("print") {
         print.set_attr("new-page", "yes");
@@ -125,6 +155,8 @@ struct Sheet {
     /// Mesures de la page : [première, dernière[.
     measures: (usize, usize),
     credits: Vec<Credit>,
+    /// Hauteurs et silences de la première portée.
+    music: Vec<Option<i32>>,
 }
 
 /// Instrument et pupitre.
@@ -133,17 +165,31 @@ type Label = (String, Option<u8>);
 impl Sheet {
     /// Instrument et pupitre imprimés sur la page.
     fn label(&self) -> Option<Label> {
-        let text = &names::printed_part(&self.credits)?.text;
+        let text = names::printed_part(&self.credits)?;
         let name =
-            names::find_instrument(text).map_or_else(|| names::normalize(text), |i| i.id.clone());
-        Some((name, names::desk(text)))
+            names::find_instrument(&text).map_or_else(|| names::normalize(&text), |i| i.id.clone());
+        Some((name, names::desk(&text)))
+    }
+
+    /// Un autre exemplaire de cette page, même si son en-tête est illisible. Deux pupitres d'un
+    /// même instrument ont des passages en commun, jamais une page entière.
+    fn copies(&self, other: &Self) -> bool {
+        const LEAST: usize = 16;
+        self.music.len() >= LEAST && likeness(&self.music, &other.music) >= SAME_MUSIC
     }
 }
 
-pub fn split(score: Element) -> Vec<Found> {
+pub fn split(mut score: Element) -> Vec<Found> {
+    names::agree(&mut score, alike);
     let sheets = sheets(&score);
     // Chaque partie, et les pages de chacun de ses exemplaires.
     let mut parts: Vec<(Option<Label>, Vec<Vec<usize>>)> = Vec::new();
+    let alike = |parts: &[(Option<Label>, Vec<Vec<usize>>)], own: &Option<Label>, sheet: &Sheet| {
+        parts.iter().position(|(label, copies)| {
+            (label.is_none() || own.is_none() || label == own)
+                && copies.iter().any(|pages| sheets[pages[0]].copies(sheet))
+        })
+    };
     let title = sheets
         .first()
         .and_then(|s| names::printed_title(&s.credits).cloned());
@@ -152,7 +198,8 @@ pub fn split(score: Element) -> Vec<Found> {
     for (i, sheet) in sheets.iter().enumerate() {
         let own = sheet.label();
         let fresh = title.as_ref().is_some_and(|t| repeats(sheet, t))
-            || (own.is_some() && label.is_some() && own != label);
+            || (own.is_some() && label.is_some() && own != label)
+            || alike(&parts, &own, sheet).is_some();
         if let Some((part, copy)) = current.filter(|_| !fresh) {
             parts[part].1[copy].push(i);
             continue;
@@ -162,11 +209,13 @@ pub fn split(score: Element) -> Vec<Found> {
         let twin = own
             .is_some()
             .then(|| parts.iter().position(|(l, _)| *l == own))
-            .flatten();
+            .flatten()
+            .or_else(|| alike(&parts, &own, sheet));
         let part = twin.unwrap_or_else(|| {
-            parts.push((own, Vec::new()));
+            parts.push((None, Vec::new()));
             parts.len() - 1
         });
+        parts[part].0 = parts[part].0.take().or(own);
         parts[part].1.push(vec![i]);
         current = Some((part, parts[part].1.len() - 1));
     }
@@ -220,10 +269,14 @@ fn alike(a: &str, b: &str) -> f32 {
     let letters =
         |t: &str| -> Vec<char> { names::normalize(t).chars().filter(|c| *c != ' ').collect() };
     let (a, b) = (letters(a), letters(b));
+    likeness(&a, &b)
+}
+
+/// Ressemblance de deux suites, de 0 à 1, d'après leur distance d'édition.
+fn likeness<T: PartialEq>(a: &[T], b: &[T]) -> f32 {
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
-    // Distance d'édition.
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, x) in a.iter().enumerate() {
         let mut before = row[0];
@@ -248,6 +301,7 @@ fn sheets(score: &Element) -> Vec<Sheet> {
         .collect();
     starts.push(measures.len());
     let credits = names::credits(score);
+    let bars = score.child("part").map(music::bars).unwrap_or_default();
     starts
         .windows(2)
         .enumerate()
@@ -258,6 +312,10 @@ fn sheets(score: &Element) -> Vec<Sheet> {
                 .iter()
                 .filter(|c| c.page == index + 1)
                 .cloned()
+                .collect(),
+            music: bars[bounds[0]..bounds[1]]
+                .iter()
+                .flat_map(|b| b.notes.iter().map(|n| n.pitch))
                 .collect(),
         })
         .collect()
