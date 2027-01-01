@@ -35,6 +35,8 @@ pub struct Layout {
     /// Lignes de texte, puis chaque mot à part.
     lines: Vec<Printed>,
     words: Vec<Printed>,
+    /// Silences d'une mesure et plus : centre, et nombre de mesures que vaut le signe.
+    rests: Vec<(f32, f32, u32)>,
 }
 
 /// Texte imprimé, à sa place.
@@ -108,6 +110,17 @@ impl Layout {
                 .ok()
                 .filter(|n| counted && (2..=200).contains(n))
         })
+    }
+}
+
+impl Layout {
+    /// Mesures que valent les signes de silence d'une mesure : un pavé de deux interlignes en vaut
+    /// quatre, un d'un interligne en vaut deux. Rien pour une simple pause.
+    fn count_signs(&self, (left, right): (f32, f32), (top, bottom): (f32, f32)) -> Option<u32> {
+        let inside =
+            |(x, y, _): &&(f32, f32, u32)| (left..right).contains(x) && (top..bottom).contains(y);
+        let count = self.rests.iter().filter(inside).map(|r| r.2).sum();
+        (count > 1).then_some(count)
     }
 }
 
@@ -193,6 +206,18 @@ fn parse(text: &str) -> Option<Layout> {
         systems.push(System { measures, staves });
     }
     let (lines, words) = texts(root);
+    let rests = root.descendants().filter(|n| n.has_tag_name("rest"));
+    let rests = rests.filter_map(|rest| {
+        let bars = match rest.attribute("shape")? {
+            "LONG_REST" => 4,
+            "BREVE_REST" => 2,
+            "WHOLE_REST" => 1,
+            _ => return None,
+        };
+        let bounds = document.get_node(child(rest, "bounds")?)?;
+        let middle = |from, size| Some(number(bounds, from)? + number(bounds, size)? / 2.0);
+        Some((middle("x", "w")?, middle("y", "h")?, bars))
+    });
     Some(Layout {
         width: number(picture, "width")?,
         height: number(picture, "height")?,
@@ -200,6 +225,7 @@ fn parse(text: &str) -> Option<Layout> {
         systems,
         lines,
         words,
+        rests: rests.collect(),
     })
 }
 
@@ -284,9 +310,11 @@ pub fn counts(
             let top = system.staves.iter().map(|s| s.1).fold(f32::MAX, f32::min);
             let bottom = system.staves.iter().map(|s| s.2).fold(0.0, f32::max);
             for place in &system.measures {
-                let seen = [Some(layout), again.get(sheet)];
-                let count = |l: &Layout| l.count_over(*place, (top, bottom));
-                out.push(seen.into_iter().flatten().find_map(count));
+                // Le nombre d'abord ; s'il échappe à la lecture, le signe le dit aussi.
+                let seen = || [Some(layout), again.get(sheet)].into_iter().flatten();
+                let number = seen().find_map(|l| l.count_over(*place, (top, bottom)));
+                let signs = || seen().find_map(|l| l.count_signs(*place, (top, bottom)));
+                out.push(number.or_else(signs));
             }
         }
     }
@@ -386,6 +414,19 @@ pub(crate) mod tests {
         let none = BTreeMap::new();
         assert_eq!(counts(&layouts, &none, &[0]), [None, Some(8)]);
         assert!(counts(&layouts, &none, &[1]).is_empty());
+
+        // Sans le nombre, le signe suffit : ici deux pavés, soit 4 et 2 mesures.
+        let sign = |shape: &str, x: u32| {
+            format!(
+                "<rest shape=\"{shape}\"><bounds x=\"{x}\" y=\"220\" w=\"10\" h=\"40\"/></rest>"
+            )
+        };
+        let signs = sign("LONG_REST", 600) + &sign("BREVE_REST", 640) + &sign("WHOLE_REST", 200);
+        let text = SHEET
+            .replace("value=\"8\"", "value=\"tr\"")
+            .replace("</inters>", &(signs + "</inters>"));
+        let layouts = super::layouts(&project(&text));
+        assert_eq!(counts(&layouts, &none, &[0]), [None, Some(6)]);
     }
 
     #[test]
