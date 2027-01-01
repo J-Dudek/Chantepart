@@ -283,7 +283,7 @@ pub fn printed_part(credits: &[Credit]) -> Option<String> {
     // Un titre peut contenir un nom d'instrument (« Concerto pour trompette ») : les gros
     // caractères sont écartés s'il y a mieux.
     let largest = credits.iter().map(|c| c.size).fold(0.0, f32::max);
-    // « percussion by J. Reed » nomme un auteur.
+    // « percussion by T. Vial » nomme un auteur.
     let named: Vec<&Credit> = credits
         .iter()
         .filter(|c| names_part(&c.text) && stated_role(&c.text).is_none())
@@ -429,7 +429,7 @@ fn stated_role(text: &str) -> Option<(Role, String)> {
     }
 }
 
-/// « JAY DAWSON » devient « Jay Dawson ».
+/// « LOU MARCHAL » devient « Lou Marchal ».
 fn name_case(name: &str) -> String {
     let letters = name.chars().filter(|c| c.is_alphabetic());
     let capitals = letters.clone().filter(|c| c.is_uppercase()).count();
@@ -659,8 +659,8 @@ mod tests {
         for other in [
             "Clarinet 1",
             "Claimed",
-            "Stefani Germanotta",
-            "BAD ROMANCE",
+            "Antoine Bellefeuille",
+            "BEAU RIVAGE",
             "International Copyright Secured",
             "Words and Music by",
         ] {
@@ -721,38 +721,38 @@ mod tests {
         let found = heading(&page(&[
             ("", "12", 9.0),
             ("composer", "Clarinet 2", 12.0),
-            ("", "BAD ROMANCE", 24.0),
+            ("", "BEAU RIVAGE", 24.0),
             ("composer", "Words and Music by", 9.0),
-            ("composer", "STEFANI GERMANOTTA", 9.0),
-            ("composer", "Arranged by Jay Dawson", 9.0),
+            ("composer", "ANTOINE BELLEFEUILLE", 9.0),
+            ("composer", "Arranged by Lou Marchal", 9.0),
         ]));
-        assert_eq!(found.title.as_deref(), Some("BAD ROMANCE"));
+        assert_eq!(found.title.as_deref(), Some("BEAU RIVAGE"));
         assert_eq!(found.part.as_deref(), Some("Clarinet 2"));
-        assert_eq!(found.composer.as_deref(), Some("Stefani Germanotta"));
-        assert_eq!(found.arranger.as_deref(), Some("Jay Dawson"));
+        assert_eq!(found.composer.as_deref(), Some("Antoine Bellefeuille"));
+        assert_eq!(found.arranger.as_deref(), Some("Lou Marchal"));
     }
 
     #[test]
     fn complete_un_en_tete_mal_lu() {
         let first = page(&[
-            ("", "BAD ROMANCE", 27.0),
+            ("", "BEAU RIVAGE", 27.0),
             ("composer", "Words and Music", 13.0),
             ("", "ClaI\u{2018}lIIEÎ . _. 1", 16.0),
-            ("composer", "Stefani Germanotta and Nadir Khayat", 13.0),
-            ("composer", "percussion by Jim Reed", 9.0),
+            ("composer", "Antoine Bellefeuille and Basile Roche", 13.0),
+            ("composer", "percussion by Tom Vial", 9.0),
         ]);
         let second = page(&[
-            ("", "BA. R MANCE _", 27.0),
+            ("", "BE. U RI AGE _", 27.0),
             ("lyricist", "Clarmet 1", 18.0),
-            ("composer", "and Nad1r", 13.0),
+            ("composer", "and Bas1le", 13.0),
         ]);
         let (first, second) = (heading(&first), heading(&second));
         assert_eq!(first.part.as_deref(), Some("Clarinet 1"));
         assert_eq!(
             first.composer.as_deref(),
-            Some("Stefani Germanotta and Nadir Khayat")
+            Some("Antoine Bellefeuille and Basile Roche")
         );
-        assert_eq!(second.title.as_deref(), Some("BA. R MANCE"));
+        assert_eq!(second.title.as_deref(), Some("BE. U RI AGE"));
         assert_eq!(second.part, first.part);
         assert_eq!(
             Heading::best(&[second, first.clone()]).composer,
@@ -767,9 +767,9 @@ mod tests {
             format!("<credit page=\"{n}\"><credit-words>{text}</credit-words></credit>")
         };
         let texts = [
-            "BAD ROMANCE",
-            "BA. R MANCE",
-            "BAD ROMANCE",
+            "BEAU RIVAGE",
+            "BE. U RI AGE",
+            "BEAU RIVAGE",
             "Clarinet 1",
             "Clarinet 2",
         ];
@@ -778,7 +778,7 @@ mod tests {
             crate::xml::parse(&format!("<score-partwise>{all}</score-partwise>")).unwrap();
         agree(&mut score, |a, b| if a == b { 1.0 } else { 0.8 });
         let read: Vec<String> = credits(&score).into_iter().map(|c| c.text).collect();
-        assert_eq!(read[1], "BAD ROMANCE");
+        assert_eq!(read[1], "BEAU RIVAGE");
         assert_eq!(read[3..], texts[3..]);
     }
 

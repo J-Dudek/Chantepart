@@ -11,10 +11,10 @@ const voice = (label: string, instrument: string | null, desk: number | null = n
 });
 const PIECES: Piece[] = [
   {
-    file: 'Bad Romance.chantepart',
-    title: 'Bad Romance',
-    composer: 'Stefani Germanotta',
-    arranger: 'Jay Dawson',
+    file: 'Beau Rivage.chantepart',
+    title: 'Beau Rivage',
+    composer: 'Antoine Bellefeuille',
+    arranger: 'Lou Marchal',
     parts: [
       voice('Trompette', 'trompette-sib'),
       voice('Clarinette 1', 'clarinette-sib', 1),
@@ -56,8 +56,8 @@ test('retrouve un morceau et exporte ses voix', async ({ page }) => {
   await openLibrary(page, { player: CLARINET });
   await page.getByLabel('Chercher un titre ou un auteur').fill('ete');
   await expect(page.locator('.pieces > li')).toHaveCount(1);
-  await page.getByLabel('Chercher un titre ou un auteur').fill('dawson');
-  await page.getByText('Bad Romance').click();
+  await page.getByLabel('Chercher un titre ou un auteur').fill('marchal');
+  await page.getByText('Beau Rivage').click();
   // Les parties du musicien passent devant.
   await expect(page.locator('.group h3').first()).toContainText('Votre instrument');
   await expect(page.locator('.own')).toHaveText('Clarinette 2');

@@ -11,5 +11,11 @@ dist/
 /paquets/
 /essai-maj/
 test-results/
-PLAN.md
-CLAUDE.md
+
+# À la racine, seuls ces documents sont publiés : le reste est fait de notes de travail.
+/*.md
+!/README*.md
+!/CONTRIBUTING*.md
+!/SECURITY.md
+!/LICENCES-TIERCES.md
+!/THIRD-PARTY-LICENSES.md

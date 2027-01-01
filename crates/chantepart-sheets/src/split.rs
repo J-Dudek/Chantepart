@@ -618,12 +618,12 @@ mod tests {
 
     #[test]
     fn un_fichier_de_plusieurs_parties() {
-        let credits = credit(1, "BAD ROMANCE", 24)
+        let credits = credit(1, "BEAU RIVAGE", 24)
             + &credit(1, "Clarinet 1", 12)
-            + &credit(2, "BAD R0MANCE", 24)
+            + &credit(2, "BEAU R1VAGE", 24)
             + &credit(2, "Clarinet 2", 12)
             + &credit(3, "Clarinet 2", 9)
-            + &credit(4, "BAD ROMANCE", 24)
+            + &credit(4, "BEAU RIVAGE", 24)
             + &credit(4, "Clarinet 1", 12);
         let page = |n: &str| PAGE.to_owned() + &whole(n);
         let measures = vec![
@@ -733,8 +733,8 @@ mod tests {
 
     #[test]
     fn textes_ressemblants() {
-        assert!(alike("BAD R0MANCE", "Bad Romance") > SAME);
-        assert!(alike("Clarinet 2", "Bad Romance") < 0.5);
+        assert!(alike("BEAU R1VAGE", "Beau Rivage") > SAME);
+        assert!(alike("Clarinet 2", "Beau Rivage") < 0.5);
         assert!(alike("", "x") < 0.1);
     }
 }

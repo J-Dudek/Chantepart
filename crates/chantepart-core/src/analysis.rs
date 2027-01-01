@@ -106,7 +106,7 @@ impl Analysis {
     }
 }
 
-/// Débarrasse un titre des mentions de vidéo : « IAM - Titre (Clip officiel) [HD] » → « Titre ».
+/// Débarrasse un titre des mentions de vidéo : « Artiste - Titre (Clip officiel) [HD] » → « Titre ».
 fn clean_title(title: &str, artist: &str) -> (String, String) {
     const NOISE: [&str; 10] = [
         "clip", "officiel", "official", "video", "vidéo", "audio", "lyric", "paroles", "hd", "4k",
@@ -225,8 +225,8 @@ mod tests {
             format!("{t}/{a}")
         };
         assert_eq!(
-            clean("IAM - L'air (Clip officiel) [HD]", "IAM"),
-            "L'air/IAM"
+            clean("Zoé - L'air (Clip officiel) [HD]", "Zoé"),
+            "L'air/Zoé"
         );
         assert_eq!(clean("Zoé - Été", ""), "Été/Zoé");
         assert_eq!(clean("Été (live à Lyon)", "Zoé"), "Été (live à Lyon)/Zoé");
