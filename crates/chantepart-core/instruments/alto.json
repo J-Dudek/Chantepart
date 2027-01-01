@@ -1,7 +1,7 @@
 {
   "id": "alto",
-  "name": "Alto",
-  "family": "Cordes",
+  "name": { "fr": "Alto", "en": "Viola" },
+  "family": { "fr": "Cordes", "en": "Strings" },
   "aliases": ["alto a cordes", "viola", "vla"],
   "transposition": 0,
   "clef": "C3",

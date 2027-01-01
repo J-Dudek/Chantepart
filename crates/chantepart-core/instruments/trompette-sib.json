@@ -1,7 +1,7 @@
 {
   "id": "trompette-sib",
-  "name": "Trompette si♭",
-  "family": "Cuivres",
+  "name": { "fr": "Trompette si♭", "en": "B♭ trumpet" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["trompette", "trumpet", "trompete", "tromba", "tpt", "trp", "clairon"],
   "transposition": 2,
   "clef": "G2",

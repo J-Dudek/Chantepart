@@ -3,7 +3,7 @@
 use chantepart_core::instrument::Instrument;
 use chantepart_core::midi::{self, Heard};
 use chantepart_core::perform::{self, Played};
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, text};
 use serde::Serialize;
 
 use crate::music::{self, QUARTER};
@@ -112,7 +112,7 @@ pub fn interpret(
 ) -> Result<Performance> {
     let part = score
         .child("part")
-        .ok_or_else(|| Error::Sheet("Cette partition est vide.".into()))?;
+        .ok_or_else(|| Error::Sheet(text!("Cette partition est vide.", "This score is empty.")))?;
     let bars = music::bars(part);
     let measures: Vec<&Element> = part.all("measure").collect();
     let changes: Vec<Vec<(i64, Change)>> = measures_changes(&measures);
@@ -283,9 +283,10 @@ pub fn interpret(
         }
         clock = seconds(anchor, length, pace, speed) + stretch;
         if clock > MAX_SECONDS {
-            return Err(Error::Sheet(
-                "Cette partition est trop longue pour être jouée.".into(),
-            ));
+            return Err(Error::Sheet(text!(
+                "Cette partition est trop longue pour être jouée.",
+                "This score is too long to be played."
+            )));
         }
     }
     // Une note suivie d'un silence finit une phrase.

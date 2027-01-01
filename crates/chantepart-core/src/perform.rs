@@ -14,7 +14,7 @@ use crate::arrange::Arrangement;
 use crate::audio::{self, SAMPLE_RATE};
 use crate::instrument::{self, Instrument};
 use crate::notation::Note;
-use crate::{Error, Result, patch};
+use crate::{Error, Result, patch, text};
 
 pub const RATE: u32 = SAMPLE_RATE;
 const RATE_F: f64 = RATE as f64;
@@ -76,7 +76,7 @@ fn bank(name: &str) -> Result<Arc<Bank>> {
     if let Some(bank) = loaded.get(name) {
         return Ok(bank.clone());
     }
-    let unknown = || Error::Invalid(format!("son inconnu « {name} »"));
+    let unknown = || Error::Invalid(text!("son inconnu « {name} »", "unknown sound “{name}”"));
     let (_, data) = FILES.iter().find(|f| f.0 == name).ok_or_else(unknown)?;
     let zones = ZONES.get(name).ok_or_else(unknown)?;
     let mut samples = audio::decode_from(Box::new(Cursor::new(*data)), Some("ogg"))?.mono();
@@ -136,11 +136,14 @@ pub fn play(profile: &Instrument, notes: &[Played]) -> Result<Vec<f32>> {
     let sane =
         |n: &Played| n.from.is_finite() && n.to.is_finite() && (-24.0..=151.0).contains(&n.pitch);
     if !notes.iter().all(sane) {
-        return Err(Error::Invalid("note injouable".into()));
+        return Err(Error::Invalid(text!("note injouable", "unplayable note")));
     }
     let end = notes.iter().map(|n| n.to).fold(0.0, f64::max);
     if end > f64::from(audio::MAX_MINUTES) * 240.0 {
-        return Err(Error::Invalid("partition trop longue".into()));
+        return Err(Error::Invalid(text!(
+            "partition trop longue",
+            "score too long"
+        )));
     }
     let mut dry = vec![0.0f32; ((end + 2.5) * RATE_F) as usize];
     for note in notes {

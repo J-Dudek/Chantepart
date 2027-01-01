@@ -6,8 +6,11 @@ Un morceau ou une partition imprimée, écrits pour votre instrument et votre ni
 - **Depuis une partition** (PDF, scan ou photo), il relit la musique, vous aide à la corriger, la transpose,
   la simplifie et la remet en page.
 
-Application de bureau portable pour Windows et Linux. Tout se passe sur l'ordinateur : ni morceau ni
-partition ne sont envoyés sur Internet.
+Application de bureau portable pour Windows et Linux, en français et en anglais. Tout se passe sur
+l'ordinateur : ni morceau ni partition ne sont envoyés sur Internet.
+
+*Chantepart turns a song or a printed score into sheet music for your instrument and your level. The app is
+available in English and French: it follows your system's language, and a menu lets you switch at any time.*
 
 ## Depuis un morceau
 
@@ -108,6 +111,9 @@ moteur de lecture (116 Mo). Leur empreinte est vérifiée. Sur un poste sans acc
 même endroit. Sous Linux, ce dossier est déjà à côté de l'AppImage ; sans lui, tout irait dans votre dossier
 personnel.
 
+**Langue.** L'application suit la langue du système : le français s'il est en français, l'anglais sinon. Un
+menu, sur l'accueil et au bas des réglages, permet d'en changer à tout moment ; ce choix est retenu.
+
 ## Raccourcis
 
 Pour un morceau :
@@ -172,10 +178,16 @@ Pour une partition imprimée :
 
 Copiez un fichier de `crates/chantepart-core/instruments`, adaptez-le et déclarez-le dans
 `src/instrument.rs`. `transposition` est le nombre de demi-tons entre le son réel et la note écrite (2 pour
-une clarinette si♭). `sound.bank` désigne une banque de `crates/chantepart-core/sons`
+une clarinette si♭). `name` et `family` se donnent en français et en anglais. `sound.bank` désigne une banque de `crates/chantepart-core/sons`
 et `sound.shift` le décalage de registre. Les tests vérifient la cohérence du profil.
 
 Les banques sont préparées par `scripts/sons.py` à partir d'enregistrements libres.
+
+### Ajouter ou corriger un texte
+
+Un texte s'écrit toujours dans les deux langues. Ceux de l'interface sont dans
+`apps/desktop/src/app/core/i18n` : `fr.ts` donne leur forme, et `en.ts` ne compile que s'il les a tous. Ceux du
+moteur passent par `text!("en français", "in English")` ; l'interface affiche l'un ou l'autre.
 
 ## Développer
 
@@ -208,6 +220,8 @@ cargo run --release -p chantepart-cli -- install
 cargo run --release -p chantepart-cli -- convert chanson.mp3 -i saxophone-alto -o sortie
 cargo run --release -p chantepart-cli -- lire page1.jpg page2.jpg -o sortie
 ```
+
+Les messages et les partitions sont dans la langue du système ; `--langue fr` ou `--langue en` l'impose.
 
 Pousser une étiquette `v1.2.3` publie les versions Windows et Linux avec leurs empreintes.
 

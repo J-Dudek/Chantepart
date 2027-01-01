@@ -1,7 +1,7 @@
 {
   "id": "saxophone-soprano",
-  "name": "Saxophone soprano",
-  "family": "Saxophones",
+  "name": { "fr": "Saxophone soprano", "en": "Soprano saxophone" },
+  "family": { "fr": "Saxophones", "en": "Saxophones" },
   "aliases": ["saxophone soprano", "sax soprano", "saxo soprano", "soprano sax", "soprano saxophone"],
   "transposition": 2,
   "clef": "G2",

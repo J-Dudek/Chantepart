@@ -1,5 +1,6 @@
 //! Produit les données des tests d'interface à partir d'un air du domaine public.
 //! `cargo run --example fixture > apps/desktop/e2e/fixture.json`
+use chantepart_core::Lang;
 use chantepart_core::analysis::Analysis;
 use chantepart_core::arrange::{Options, arrange};
 use chantepart_core::instrument::{self, Level};
@@ -92,7 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_string(&json!({
             "instruments": instrument::all(),
             "score": score,
-            "engraving": musicxml::export(&score, &Default::default())?,
+            "engraving": musicxml::export(&score, &Default::default(), Lang::Fr)?,
         }))?
     );
     Ok(())

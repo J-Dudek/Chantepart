@@ -1,7 +1,7 @@
 {
   "id": "saxophone-alto",
-  "name": "Saxophone alto",
-  "family": "Saxophones",
+  "name": { "fr": "Saxophone alto", "en": "Alto saxophone" },
+  "family": { "fr": "Saxophones", "en": "Saxophones" },
   "aliases": ["saxophone alto", "sax alto", "saxo alto", "alto sax", "alto saxophone", "alto", "saxophone", "sax"],
   "transposition": 9,
   "clef": "G2",

@@ -1,21 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { I18n } from '../core/i18n/i18n';
 import { Stage } from '../core/model';
 import { Store } from '../core/store';
 
-const ANALYSIS: readonly { id: Stage; name: string }[] = [
-  { id: 'decode', name: 'Lecture du morceau' },
-  { id: 'separate', name: 'Isolation de la voix' },
-  { id: 'transcribe', name: 'Reconnaissance des notes' },
-  { id: 'instruments', name: 'Écoute des instruments' },
-  { id: 'rhythm', name: 'Recherche du rythme' },
-];
-
-const READING: readonly { id: Stage; name: string }[] = [
-  { id: 'clean', name: 'Nettoyage des pages' },
-  { id: 'read', name: 'Lecture des notes' },
-  { id: 'reread', name: 'Relecture des mesures douteuses' },
-  { id: 'check', name: 'Vérification' },
-];
+const ANALYSIS: readonly Stage[] = ['decode', 'separate', 'transcribe', 'instruments', 'rhythm'];
+const READING: readonly Stage[] = ['clean', 'read', 'reread', 'check'];
 
 @Component({
   selector: 'app-working',
@@ -35,19 +24,21 @@ const READING: readonly { id: Stage; name: string }[] = [
           <div class="j6n-progress__bar" [style.width.%]="percent()"></div>
         </div>
         <p class="line">
-          <span>{{ label() }}</span><span class="j6n-mono">{{ percent() }}&nbsp;%</span>
+          <span>{{ label() }}</span><span class="j6n-mono">{{ t().percent(percent()) }}</span>
         </p>
       } @else {
         <div
           class="j6n-progress j6n-progress--lg j6n-progress--indeterminate"
           role="progressbar"
-          aria-label="Préparation"
+          [attr.aria-label]="t().working.preparing"
         >
           <div class="j6n-progress__bar"></div>
         </div>
-        <p class="line">Préparation…</p>
+        <p class="line">{{ t().working.preparing }}…</p>
       }
-      <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.cancel()">Annuler</button>
+      <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.cancel()">
+        {{ t().cancel }}
+      </button>
     </main>
   `,
   styles: `
@@ -81,26 +72,30 @@ const READING: readonly { id: Stage; name: string }[] = [
 })
 export class Working {
   protected readonly store = inject(Store);
+  protected readonly t = inject(I18n).t;
+  private readonly stage = computed(() => this.store.progress()?.stage);
+  private readonly reading = computed(() => READING.some((stage) => stage === this.stage()));
   protected readonly title = computed(() => {
-    const stage = this.store.progress()?.stage;
-    if (stage === 'download') {
-      return 'Téléchargement';
+    const { working } = this.t();
+    switch (this.stage()) {
+      case 'download':
+        return working.stages.download;
+      case 'lyrics':
+        return working.lyrics;
+      default:
+        return this.reading() ? working.reading : working.analysis;
     }
-    if (stage === 'lyrics') {
-      return 'Recherche des paroles';
-    }
-    return READING.some((s) => s.id === stage) ? 'Lecture de la partition' : 'Analyse en cours';
   });
   protected readonly percent = computed(() => Math.floor((this.store.progress()?.ratio ?? 0) * 100));
   protected readonly label = computed(() => {
-    const stage = this.store.progress()?.stage;
-    if (stage === 'lyrics') {
-      return 'Écoute de la voix';
+    const { working } = this.t();
+    const stage = this.stage();
+    if (!stage || stage === 'download') {
+      return working.fetching;
     }
-    const steps = READING.some((s) => s.id === stage) ? READING : ANALYSIS;
-    const index = steps.findIndex((s) => s.id === stage);
-    return index < 0
-      ? 'Récupération des fichiers'
-      : `Étape ${index + 1} sur ${steps.length} : ${steps[index]!.name}`;
+    const steps = this.reading() ? READING : ANALYSIS;
+    const name = working.stages[stage];
+    // Les paroles se cherchent en une seule étape.
+    return steps.includes(stage) ? working.step(steps.indexOf(stage) + 1, steps.length, name) : name;
   });
 }

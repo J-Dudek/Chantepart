@@ -7,7 +7,7 @@ use chantepart_core::arrange::{Options, arrange};
 use chantepart_core::instrument::{self, Level};
 use chantepart_core::musicxml::{self, Chords, View};
 use chantepart_core::transcription::RawNote;
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Lang, Result, text};
 use serde::Deserialize;
 
 use crate::music::{self, QUARTER};
@@ -38,13 +38,16 @@ impl Default for Wish {
     }
 }
 
-/// Réécrit une partie. L'original est intact.
-pub fn version(part: &Part, wish: &Wish) -> Result<Part> {
+/// Réécrit une partie ; son nom est donné dans la langue `lang`. L'original est intact.
+pub fn version(part: &Part, wish: &Wish, lang: Lang) -> Result<Part> {
     let target = instrument::find(&wish.instrument)?;
     let own = part.instrument.as_deref().ok_or_else(|| {
-        Error::Sheet("Indiquez d'abord pour quel instrument cette partie est écrite.".into())
+        Error::Sheet(text!(
+            "Indiquez d'abord pour quel instrument cette partie est écrite.",
+            "First choose which instrument this part is written for."
+        ))
     })?;
-    let mut label = target.name.clone();
+    let mut label = target.name.get(lang).to_owned();
     if let Some(desk) = part.desk {
         label += &format!(" {desk}");
     }
@@ -81,12 +84,17 @@ pub fn version(part: &Part, wish: &Wish) -> Result<Part> {
         lyrics: false,
     };
     let arranged = arrange(&song, &options, &[])?;
-    let written = musicxml::export(&arranged, &view)?.xml;
+    let written = musicxml::export(&arranged, &view, lang)?.xml;
     let mut new = sheet::import(written.as_bytes(), "")?
         .parts
         .into_iter()
         .next()
-        .ok_or_else(|| Error::Sheet("Il ne reste aucune note à ce niveau.".into()))?;
+        .ok_or_else(|| {
+            Error::Sheet(text!(
+                "Il ne reste aucune note à ce niveau.",
+                "No notes are left at this level."
+            ))
+        })?;
     let mut rewritten = xml::parse(&new.xml)?;
     keep_tempo(&score, &mut rewritten);
     new.xml = rewritten.to_document();
@@ -97,7 +105,7 @@ pub fn version(part: &Part, wish: &Wish) -> Result<Part> {
     } else {
         Vec::new()
     };
-    new.label = format!("{label}, {}", level.name().to_lowercase());
+    new.label = format!("{label}, {}", level.name().get(lang).to_lowercase());
     Ok(Part {
         title: part.title.clone(),
         composer: part.composer.clone(),
@@ -139,19 +147,20 @@ pub fn melody(
 ) -> Result<Analysis> {
     let part = score
         .child("part")
-        .ok_or_else(|| Error::Sheet("Cette partition est vide.".into()))?;
+        .ok_or_else(|| Error::Sheet(text!("Cette partition est vide.", "This score is empty.")))?;
     let bars = music::bars(part);
     let times: Vec<(i64, i64)> = bars.iter().filter_map(|b| b.time).collect();
     let (beats, unit) = *times.first().ok_or_else(|| {
-        Error::Sheet(
-            "Sans chiffrage de mesure, cette partition ne peut pas être simplifiée.".into(),
-        )
+        Error::Sheet(text!(
+            "Sans chiffrage de mesure, cette partition ne peut pas être simplifiée.",
+            "Without a time signature, this score cannot be simplified."
+        ))
     })?;
     if times.iter().any(|t| *t != (beats, unit)) {
-        return Err(Error::Sheet(
-            "Cette partition change de mesure en cours de route : elle ne peut pas être simplifiée."
-                .into(),
-        ));
+        return Err(Error::Sheet(text!(
+            "Cette partition change de mesure en cours de route : elle ne peut pas être simplifiée.",
+            "This score changes time signature along the way: it cannot be simplified."
+        )));
     }
     // Un 6/8 a deux temps divisés en trois ; un 2/2 s'écrit à quatre noires.
     let compound = unit == 8 && beats % 3 == 0 && beats > 3;
@@ -165,7 +174,12 @@ pub fn melody(
     let meter = u8::try_from(meter)
         .ok()
         .filter(|m| (1..=12).contains(m))
-        .ok_or_else(|| Error::Sheet("Cette mesure ne peut pas être simplifiée.".into()))?;
+        .ok_or_else(|| {
+            Error::Sheet(text!(
+                "Cette mesure ne peut pas être simplifiée.",
+                "This time signature cannot be simplified."
+            ))
+        })?;
     let bar = beat * i64::from(meter);
     let tempo = play::written_tempo(part);
     let seconds = |ticks: i64| ticks as f64 / QUARTER as f64 * 60.0 / tempo;
@@ -218,7 +232,10 @@ pub fn melody(
         at += bar;
     }
     if notes.is_empty() {
-        return Err(Error::Sheet("Cette partie ne contient aucune note.".into()));
+        return Err(Error::Sheet(text!(
+            "Cette partie ne contient aucune note.",
+            "This part contains no notes."
+        )));
     }
     let mut chroma = [0.0f32; 12];
     for note in &notes {
@@ -366,12 +383,14 @@ mod tests {
             level,
             ..Wish::default()
         };
-        let whole = version(&original, &wish(None)).unwrap();
+        let whole = version(&original, &wish(None), Lang::Fr).unwrap();
         assert_eq!(whole.label, "Saxophone alto 2");
+        let english = version(&original, &wish(Some(Level::Beginner)), Lang::En).unwrap();
+        assert_eq!(english.label, "Alto saxophone 2, beginner");
         assert!(whole.xml.contains("<step>G</step>") && whole.frames.len() == 1);
         assert_eq!((whole.title.as_str(), whole.desk), ("Essai", Some(2)));
 
-        let easy = version(&original, &wish(Some(Level::Beginner))).unwrap();
+        let easy = version(&original, &wish(Some(Level::Beginner)), Lang::Fr).unwrap();
         assert!(easy.label.ends_with(", débutant"), "{}", easy.label);
         assert_eq!(easy.composer, "J. Martin");
         assert_eq!(easy.frames.len(), 1);
@@ -387,14 +406,14 @@ mod tests {
                 .replacen("</attributes>", &format!("</attributes>{quick}"), 1),
             ..original.clone()
         };
-        let easy = version(&marked, &wish(Some(Level::Beginner))).unwrap();
+        let easy = version(&marked, &wish(Some(Level::Beginner)), Lang::Fr).unwrap();
         assert!(easy.xml.contains("Allegro") && !easy.xml.contains("metronome"));
 
         let unknown = Part {
             instrument: None,
             ..original
         };
-        assert!(version(&unknown, &wish(None)).is_err());
+        assert!(version(&unknown, &wish(None), Lang::Fr).is_err());
     }
 
     #[test]

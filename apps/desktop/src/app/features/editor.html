@@ -3,14 +3,16 @@
 @let session = store.session();
 
 <header class="top">
-  <h1 class="j6n-sr-only">Partition de « {{ session?.title }} »</h1>
-  <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.home()">← Accueil</button>
+  <h1 class="j6n-sr-only">{{ t().song.heading(session?.title ?? '') }}</h1>
+  <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.home()">
+    {{ t().editing.home }}
+  </button>
   <div class="names">
     <input
       class="title"
       type="text"
-      aria-label="Titre"
-      placeholder="Titre"
+      [attr.aria-label]="t().editing.title"
+      [placeholder]="t().editing.title"
       maxlength="200"
       [value]="session?.title ?? ''"
       (change)="store.rename({ title: value($event) })"
@@ -18,15 +20,15 @@
     <input
       class="artist"
       type="text"
-      aria-label="Artiste"
-      placeholder="Artiste"
+      [attr.aria-label]="t().song.artist"
+      [placeholder]="t().song.artist"
       maxlength="200"
       [value]="session?.artist ?? ''"
       (change)="store.rename({ artist: value($event) })"
     />
   </div>
   @if (store.dirty()) {
-    <span class="j6n-muted unsaved">Non enregistré</span>
+    <span class="j6n-muted unsaved">{{ t().editing.unsaved }}</span>
   }
   <button
     type="button"
@@ -34,23 +36,23 @@
     [disabled]="store.busy()"
     (click)="store.save()"
   >
-    Enregistrer
+    {{ t().editing.save }}
   </button>
   <button type="button" class="j6n-btn j6n-btn--sm" popovertarget="export" [disabled]="store.busy()">
-    Exporter
+    {{ t().editing.export }}
   </button>
   <div #menu id="export" class="j6n-dropdown__menu" popover>
-    <button type="button" class="j6n-dropdown__item" (click)="export('pdfA4')">PDF, page A4</button>
-    <button type="button" class="j6n-dropdown__item" (click)="export('pdfA5')">PDF, page A5</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdfA4')">{{ t().song.pdfA4 }}</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('pdfA5')">{{ t().song.pdfA5 }}</button>
     <button type="button" class="j6n-dropdown__item" (click)="export('pdfLyre')">
-      PDF pour lyre, A5 couché en gros
+      {{ t().song.pdfLyre }}
     </button>
     <button type="button" class="j6n-dropdown__item" (click)="export('musicXml')">
-      MusicXML, pour MuseScore
+      {{ t().editing.musicXml }}
     </button>
-    <button type="button" class="j6n-dropdown__item" (click)="export('midi')">MIDI</button>
+    <button type="button" class="j6n-dropdown__item" (click)="export('midi')">{{ t().editing.midi }}</button>
     <button type="button" class="j6n-dropdown__item" (click)="export('wav')">
-      Son de l’instrument (WAV)
+      {{ t().editing.wav }}
     </button>
     <button
       type="button"
@@ -59,14 +61,14 @@
       popovertargetaction="hide"
       (click)="store.choosingParts.set(true)"
     >
-      Plusieurs pupitres d’un coup…
+      {{ t().song.ensemble }}
     </button>
   </div>
 </header>
 
-<aside aria-label="Réglages">
+<aside [attr.aria-label]="t().song.settings">
   <div class="j6n-field">
-    <label class="j6n-label" for="instrument">Instrument</label>
+    <label class="j6n-label" for="instrument">{{ t().song.instrument }}</label>
     <select id="instrument" class="j6n-select" (change)="store.change({ instrument: value($event) })">
       @for (family of store.families(); track family.name) {
         <optgroup [label]="family.name">
@@ -82,27 +84,29 @@
 
   @if (session?.hasVoice && session?.hasLead) {
     <div class="j6n-field">
-      <label class="j6n-label" for="follow">Mélodie suivie</label>
+      <label class="j6n-label" for="follow">{{ t().song.follow }}</label>
       <select id="follow" class="j6n-select" (change)="store.change({ follow: $any(value($event)) })">
-        <option value="voice" [selected]="settings.follow === 'voice'">La voix</option>
-        <option value="instruments" [selected]="settings.follow === 'instruments'">Les instruments</option>
+        <option value="voice" [selected]="settings.follow === 'voice'">{{ t().song.followVoice }}</option>
+        <option value="instruments" [selected]="settings.follow === 'instruments'">
+          {{ t().song.followInstruments }}
+        </option>
       </select>
     </div>
   }
 
   <fieldset>
-    <legend class="j6n-label">Niveau</legend>
+    <legend class="j6n-label">{{ t().song.level }}</legend>
     <div class="levels">
-      @for (level of levels; track level.id) {
+      @for (level of levels; track level) {
         <label class="j6n-check">
           <input
             type="radio"
             name="level"
-            [value]="level.id"
-            [checked]="level.id === settings.level"
-            (change)="store.change({ level: level.id })"
+            [value]="level"
+            [checked]="level === settings.level"
+            (change)="store.change({ level })"
           />
-          {{ level.name }}
+          {{ t().levels[level] }}
         </label>
       }
     </div>
@@ -111,30 +115,30 @@
   @if (score) {
     <dl>
       <div>
-        <dt>Tonalité</dt>
-        <dd>{{ score.keyName }}</dd>
+        <dt>{{ t().song.key }}</dt>
+        <dd>{{ i18n.say(score.keyName) }}</dd>
       </div>
       <div>
-        <dt>Étendue visée</dt>
+        <dt>{{ t().song.range }}</dt>
         <dd>{{ range() }}</dd>
       </div>
       <div>
-        <dt>Notes</dt>
+        <dt>{{ t().song.notes }}</dt>
         <dd>{{ score.notes.length }}</dd>
       </div>
     </dl>
     @for (notice of score.notices; track notice) {
-      <p class="notice">{{ notice }}</p>
+      <p class="notice">{{ i18n.say(notice) }}</p>
     }
   }
 
   @if (settings.follow === 'voice' && (session?.spoken ?? 0) >= 0.02) {
     <div class="j6n-field">
-      <label class="j6n-label" for="spoken">Passages parlés</label>
+      <label class="j6n-label" for="spoken">{{ t().song.spoken }}</label>
       <select id="spoken" class="j6n-select" (change)="store.change({ spoken: $any(value($event)) })">
-        <option value="melody" [selected]="settings.spoken === 'melody'">En mélodie</option>
-        <option value="rhythm" [selected]="settings.spoken === 'rhythm'">Rythme seul</option>
-        <option value="rest" [selected]="settings.spoken === 'rest'">En silence</option>
+        <option value="melody" [selected]="settings.spoken === 'melody'">{{ t().song.spokenMelody }}</option>
+        <option value="rhythm" [selected]="settings.spoken === 'rhythm'">{{ t().song.spokenRhythm }}</option>
+        <option value="rest" [selected]="settings.spoken === 'rest'">{{ t().song.spokenRest }}</option>
       </select>
     </div>
   }
@@ -143,27 +147,29 @@
     <button
       type="button"
       class="j6n-btn j6n-btn--ghost j6n-btn--sm"
-      title="Revenir à la partition d’origine. Ctrl+Z rétablit vos corrections."
+      [title]="t().song.clearHint"
       (click)="store.clearPatches()"
     >
-      Retirer mes corrections
+      {{ t().song.clear }}
     </button>
   }
 
-  <h2>Affichage</h2>
+  <h2>{{ t().song.display }}</h2>
   <div class="j6n-field">
-    <label class="j6n-label" for="chords">Accords</label>
+    <label class="j6n-label" for="chords">{{ t().song.chords }}</label>
     <select
       id="chords"
       class="j6n-select"
       [disabled]="!score?.chords?.length"
       (change)="store.view({ chords: $any(value($event)) })"
     >
-      <option value="none" [selected]="settings.view.chords === 'none'">Aucun</option>
+      <option value="none" [selected]="settings.view.chords === 'none'">{{ t().song.chordsNone }}</option>
       <option value="instrument" [selected]="settings.view.chords === 'instrument'">
-        Dans le ton de l’instrument
+        {{ t().song.chordsInstrument }}
       </option>
-      <option value="concert" [selected]="settings.view.chords === 'concert'">Pour piano ou guitare</option>
+      <option value="concert" [selected]="settings.view.chords === 'concert'">
+        {{ t().song.chordsConcert }}
+      </option>
     </select>
   </div>
   <label class="j6n-toggle">
@@ -174,7 +180,7 @@
       (change)="store.view({ repeats: checked($event) })"
     />
     <span class="j6n-toggle__track"></span>
-    Barres de reprise
+    {{ t().song.repeats }}
   </label>
   @if (hasLyrics()) {
     <label class="j6n-toggle">
@@ -185,16 +191,16 @@
         (change)="store.view({ lyrics: checked($event) })"
       />
       <span class="j6n-toggle__track"></span>
-      Paroles
+      {{ t().song.lyrics }}
     </label>
   }
   @if (session?.hasAudio && session?.hasVoice && !session?.words) {
     <button type="button" class="j6n-btn j6n-btn--secondary j6n-btn--sm" (click)="store.findLyrics()">
-      Chercher les paroles
+      {{ t().song.findLyrics }}
     </button>
   }
 
-  <h2>Hauteur</h2>
+  <h2>{{ t().song.pitch }}</h2>
   @if (settings.level !== 'expert') {
     <label class="j6n-toggle">
       <input
@@ -204,14 +210,14 @@
         (change)="store.change({ keepKey: checked($event) })"
       />
       <span class="j6n-toggle__track"></span>
-      Garder le ton du morceau
+      {{ t().song.keepKey }}
     </label>
   }
   <div class="stepper">
-    <span>Octave</span>
+    <span>{{ t().song.octave }}</span>
     <button
       type="button"
-      aria-label="Une octave plus bas"
+      [attr.aria-label]="t().song.octaveDown"
       [disabled]="settings.octave <= -2"
       (click)="octave(-1)"
     >
@@ -220,7 +226,7 @@
     <span class="count j6n-mono">{{ settings.octave > 0 ? '+' : '' }}{{ settings.octave }}</span>
     <button
       type="button"
-      aria-label="Une octave plus haut"
+      [attr.aria-label]="t().song.octaveUp"
       [disabled]="settings.octave >= 2"
       (click)="octave(1)"
     >
@@ -228,11 +234,11 @@
     </button>
   </div>
 
-  <h2>Rythme</h2>
+  <h2>{{ t().song.rhythm }}</h2>
   @if (score) {
     <div class="stepper">
-      <label for="tempo">Tempo</label>
-      <button type="button" aria-label="Tempo ÷2" (click)="scaleTempo(0.5)">÷2</button>
+      <label for="tempo">{{ t().song.tempo }}</label>
+      <button type="button" [attr.aria-label]="t().song.tempo + ' ÷2'" (click)="scaleTempo(0.5)">÷2</button>
       <input
         #tempoField
         id="tempo"
@@ -243,10 +249,10 @@
         [value]="score.tempo.toFixed(0)"
         (change)="tempo(tempoField)"
       />
-      <button type="button" aria-label="Tempo ×2" (click)="scaleTempo(2)">×2</button>
+      <button type="button" [attr.aria-label]="t().song.tempo + ' ×2'" (click)="scaleTempo(2)">×2</button>
     </div>
     <div class="stepper">
-      <label for="meter">Mesure</label>
+      <label for="meter">{{ t().song.meter }}</label>
       <select id="meter" (change)="setMeter(value($event))">
         @for (name of meters; track name) {
           <option [value]="name" [selected]="name === meter()">{{ name }}</option>
@@ -254,31 +260,32 @@
       </select>
     </div>
     <div class="stepper">
-      <span>Premier temps</span>
+      <span>{{ t().song.downbeat }}</span>
       <button
         type="button"
-        aria-label="Avancer la barre de mesure d’un temps"
+        [attr.aria-label]="t().song.barEarlier"
         (click)="rhythm({ downbeatShift: (settings.rhythm.downbeatShift - 1) % score.meter })"
       >
         ←
       </button>
       <button
         type="button"
-        aria-label="Reculer la barre de mesure d’un temps"
+        [attr.aria-label]="t().song.barLater"
         (click)="rhythm({ downbeatShift: (settings.rhythm.downbeatShift + 1) % score.meter })"
       >
         →
       </button>
     </div>
   }
+  <app-language />
 </aside>
 
 <main>
-  <div class="tools" role="toolbar" aria-label="Correction des notes">
+  <div class="tools" role="toolbar" [attr.aria-label]="t().editing.tools">
     <button
       type="button"
-      title="Annuler (Ctrl+Z)"
-      aria-label="Annuler"
+      [title]="t().editing.undoHint"
+      [attr.aria-label]="t().editing.undo"
       [disabled]="!store.canUndo()"
       (click)="store.undo()"
     >
@@ -286,8 +293,8 @@
     </button>
     <button
       type="button"
-      title="Rétablir (Ctrl+Y)"
-      aria-label="Rétablir"
+      [title]="t().editing.redoHint"
+      [attr.aria-label]="t().editing.redo"
       [disabled]="!store.canRedo()"
       (click)="store.redo()"
     >
@@ -297,63 +304,69 @@
       <span class="gap"></span>
       <button
         type="button"
-        title="Un demi-ton plus haut (↑)"
-        aria-label="Un demi-ton plus haut"
+        [title]="t().song.higher + ' (↑)'"
+        [attr.aria-label]="t().song.higher"
         (click)="shift(1)"
       >
         ↑
       </button>
       <button
         type="button"
-        title="Un demi-ton plus bas (↓)"
-        aria-label="Un demi-ton plus bas"
+        [title]="t().song.lower + ' (↓)'"
+        [attr.aria-label]="t().song.lower"
         (click)="shift(-1)"
       >
         ↓
       </button>
       <button
         type="button"
-        title="Une double croche plus tôt (Alt+←)"
-        aria-label="Une double croche plus tôt"
+        [title]="t().song.earlier + ' (Alt+←)'"
+        [attr.aria-label]="t().song.earlier"
         (click)="nudge(-1)"
       >
         ←
       </button>
       <button
         type="button"
-        title="Une double croche plus tard (Alt+→)"
-        aria-label="Une double croche plus tard"
+        [title]="t().song.later + ' (Alt+→)'"
+        [attr.aria-label]="t().song.later"
         (click)="nudge(1)"
       >
         →
       </button>
       <span class="gap"></span>
       <label class="length">
-        <span class="j6n-sr-only">Durée</span>
+        <span class="j6n-sr-only">{{ t().editing.duration }}</span>
         <select (change)="resize(+value($event))">
           @for (item of durations; track item.ticks) {
             <option [value]="item.ticks" [selected]="item.ticks === common().duration">
-              {{ item.name }}
+              {{ t().music.figure(item.type, item.dots) }}
             </option>
           }
           @if (!known(common().duration)) {
-            <option selected disabled>{{ common().duration ? 'Autre durée' : 'Durées variées' }}</option>
+            <option selected disabled>
+              {{ common().duration ? t().song.otherDuration : t().song.mixedDurations }}
+            </option>
           }
         </select>
       </label>
-      <button type="button" [attr.aria-pressed]="common().slur" (click)="mark('slur')">Lier</button>
-      <button type="button" [attr.aria-pressed]="common().breath" (click)="mark('breath')">Respirer</button>
+      <button type="button" [attr.aria-pressed]="common().slur" (click)="mark('slur')">
+        {{ t().song.slur }}
+      </button>
+      <button type="button" [attr.aria-pressed]="common().breath" (click)="mark('breath')">
+        {{ t().song.breathe }}
+      </button>
       <span class="gap"></span>
-      <button type="button" title="Ajouter une note après (Inser)" (click)="add()">Ajouter</button>
-      <button type="button" title="Remplacer par un silence (Suppr)" (click)="erase()">Effacer</button>
+      <button type="button" [title]="t().song.addHint" (click)="add()">{{ t().song.add }}</button>
+      <button type="button" [title]="t().song.eraseHint" (click)="erase()">{{ t().editing.erase }}</button>
       @if (store.selection().length === 1) {
         <input
           #field
           class="lyric"
           type="text"
-          aria-label="Parole"
-          placeholder="Parole"
-          title="Syllabe sous la note. Terminez par un tiret si le mot continue ; Entrée passe à la note suivante."
+          [attr.aria-label]="t().song.lyric"
+          [placeholder]="t().song.lyric"
+          [title]="t().song.lyricHint"
           maxlength="40"
           [value]="lyric()"
           (change)="sing(field)"
@@ -364,30 +377,26 @@
         <span class="gap"></span>
         <button
           type="button"
-          title="Chaque correction vaut pour toutes les boucles identiques"
+          [title]="t().song.allLoopsHint"
           [attr.aria-pressed]="store.everyLoop()"
           (click)="store.everyLoop.set(!store.everyLoop())"
         >
-          Toutes les boucles
+          {{ t().song.allLoops }}
         </button>
-        <button
-          type="button"
-          title="Recopie ce passage sur les autres boucles qui lui ressemblent"
-          (click)="copyToLoops()"
-        >
-          Recopier
+        <button type="button" [title]="t().song.copyHint" (click)="copyToLoops()">
+          {{ t().song.copy }}
         </button>
       }
       @if (copies() > 0) {
-        <span class="hint">+ {{ copies() }} {{ copies() > 1 ? 'copies' : 'copie' }}</span>
+        <span class="hint">{{ t().song.copies(copies()) }}</span>
       }
     } @else {
-      <span class="hint">Cliquez sur une note pour la corriger, Maj+clic pour en prendre plusieurs</span>
+      <span class="hint">{{ t().song.hint }}</span>
     }
     <span class="end"></span>
     <button
       type="button"
-      aria-label="Réduire la partition"
+      [attr.aria-label]="t().editing.smaller"
       [disabled]="zoom() <= 0.6"
       (click)="zoom.set(zoom() - 0.2)"
     >
@@ -395,19 +404,14 @@
     </button>
     <button
       type="button"
-      aria-label="Agrandir la partition"
+      [attr.aria-label]="t().editing.larger"
       [disabled]="zoom() >= 2"
       (click)="zoom.set(zoom() + 0.2)"
     >
       +
     </button>
   </div>
-  <div
-    class="scroll"
-    tabindex="0"
-    role="region"
-    aria-label="Partition, flèches gauche et droite pour choisir une note"
-  >
+  <div class="scroll" tabindex="0" role="region" [attr.aria-label]="t().editing.scoreHint">
     <div class="paper">
       <app-score-view
         [xml]="store.engraving().xml"
@@ -425,36 +429,40 @@
 
 <footer>
   <button type="button" class="j6n-btn play" (click)="play()">
-    {{ player.playing() ? 'Arrêter' : 'Écouter' }}
+    {{ player.playing() ? t().editing.stop : t().editing.play }}
   </button>
   <span class="j6n-mono time">{{ clock(player.time()) }} / {{ clock(duration()) }}</span>
   <label>
-    Son
+    {{ t().song.sound }}
     <select (change)="wanted.set($any(value($event))); player.stop()">
-      <option value="score" [selected]="source() === 'score'">Partition seule</option>
+      <option value="score" [selected]="source() === 'score'">{{ t().song.soundScore }}</option>
       <option value="band" [selected]="source() === 'band'" [disabled]="!canMix() || !session?.hasLead">
-        Avec l’accompagnement, sans la voix
+        {{ t().song.soundBand }}
       </option>
       <option value="both" [selected]="source() === 'both'" [disabled]="!canMix()">
-        Avec le morceau complet
+        {{ t().song.soundBoth }}
       </option>
-      <option value="voice" [selected]="source() === 'voice'" [disabled]="!hasAudio()">Voix isolée</option>
-      <option value="mix" [selected]="source() === 'mix'" [disabled]="!hasAudio()">Morceau d’origine</option>
+      <option value="voice" [selected]="source() === 'voice'" [disabled]="!hasAudio()">
+        {{ t().song.soundVoice }}
+      </option>
+      <option value="mix" [selected]="source() === 'mix'" [disabled]="!hasAudio()">
+        {{ t().song.soundMix }}
+      </option>
     </select>
   </label>
   @if (source() === 'score') {
     <label>
-      Vitesse
+      {{ t().editing.speed }}
       <select (change)="speed.set(+value($event)); player.stop()">
         @for (value of speeds; track value) {
-          <option [value]="value" [selected]="value === speed()">{{ value * 100 }}&nbsp;%</option>
+          <option [value]="value" [selected]="value === speed()">{{ t().percent(value * 100) }}</option>
         }
       </select>
     </label>
   }
   <label class="loop">
     <input type="checkbox" [checked]="looping()" (change)="looping.set(checked($event)); player.stop()" />
-    {{ store.selection().length > 1 ? 'Répéter la sélection' : 'Répéter' }}
+    {{ store.selection().length > 1 ? t().song.loopSelection : t().song.loop }}
   </label>
   <span class="current">{{ description() }}</span>
 </footer>

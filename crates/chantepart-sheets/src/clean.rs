@@ -5,10 +5,11 @@ use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use chantepart_core::progress::{Job, Stage};
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, text};
 use image::codecs::jpeg::JpegEncoder;
 use image::{GrayImage, Luma, imageops};
 
+use crate::engine::unprepared;
 use crate::pixels::{Mesh, Plane, blur, histogram, otsu, reduce, remap, spread, workers};
 use crate::staves::{self, PITCH, Staff};
 
@@ -79,10 +80,11 @@ pub fn clean(pages: &[GrayImage], job: &Job) -> Result<Cleaned> {
         out.pages.extend(parts);
     }
     if out.pages.is_empty() {
-        return Err(Error::Sheet(
-            "Aucune portée n'a été trouvée. Vérifiez que l'image est nette, bien éclairée et prise de face."
-                .into(),
-        ));
+        return Err(Error::Sheet(text!(
+            "Aucune portée n'a été trouvée. Vérifiez que l'image est nette, bien éclairée et prise \
+             de face.",
+            "No staff was found. Check that the image is sharp, well lit and taken straight on."
+        )));
     }
     job.step(Stage::Clean, 1.0)?;
     Ok(out)
@@ -1352,6 +1354,6 @@ fn preview(gray: &GrayImage) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     JpegEncoder::new_with_quality(&mut data, 80)
         .encode_image(image)
-        .map_err(|e| Error::Sheet(format!("Page impossible à préparer : {e}.")))?;
+        .map_err(|e| unprepared(&e))?;
     Ok(data)
 }

@@ -15,15 +15,15 @@ use sha2::{Digest, Sha256};
 
 use crate::progress::{Job, Stage};
 use crate::project::write_atomic;
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub name: &'static str,
-    pub role: &'static str,
+    pub role: Text<&'static str>,
     pub url: &'static str,
-    pub licence: &'static str,
+    pub licence: Text<&'static str>,
     pub size: u64,
     /// Nom du fichier à télécharger, aussi accepté en import manuel.
     pub file: &'static str,
@@ -33,9 +33,15 @@ pub struct ModelInfo {
 
 const SEPARATOR: ModelInfo = ModelInfo {
     name: "Kim Vocal 2 (MDX-Net)",
-    role: "Isole la voix du reste du morceau",
+    role: Text {
+        fr: "Isole la voix du reste du morceau",
+        en: "Separates the voice from the rest of the song",
+    },
     url: "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
-    licence: "Modèle de la communauté UVR, sans licence explicite",
+    licence: Text {
+        fr: "Modèle de la communauté UVR, sans licence explicite",
+        en: "UVR community model, no explicit license",
+    },
     size: 66_759_214,
     file: "Kim_Vocal_2.onnx",
     sha256: "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b",
@@ -43,9 +49,15 @@ const SEPARATOR: ModelInfo = ModelInfo {
 
 const TRANSCRIBER: ModelInfo = ModelInfo {
     name: "GAME 1.0.3 small",
-    role: "Transforme la voix en notes",
+    role: Text {
+        fr: "Transforme la voix en notes",
+        en: "Turns the voice into notes",
+    },
     url: "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
-    licence: "CC BY-NC-SA 4.0 (usage non commercial)",
+    licence: Text {
+        fr: "CC BY-NC-SA 4.0 (usage non commercial)",
+        en: "CC BY-NC-SA 4.0 (non-commercial use)",
+    },
     size: 45_676_364,
     file: "GAME-1.0.3-small-onnx.zip",
     sha256: "00ba0c64115b6b874d9ea4afd3e6cf822abda2a04e52569233b0a044fd40e4e8",
@@ -54,9 +66,15 @@ const TRANSCRIBER: ModelInfo = ModelInfo {
 /// Facultatif : installé quand l'utilisateur demande les paroles.
 pub const LYRICS: ModelInfo = ModelInfo {
     name: "Parakeet TDT 0.6B v3",
-    role: "Reconnaît les paroles chantées",
+    role: Text {
+        fr: "Reconnaît les paroles chantées",
+        en: "Recognizes sung lyrics",
+    },
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
-    licence: "CC BY 4.0 (NVIDIA)",
+    licence: Text {
+        fr: "CC BY 4.0 (NVIDIA)",
+        en: "CC BY 4.0 (NVIDIA)",
+    },
     size: 488_140_948,
     file: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
     sha256: "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
@@ -307,7 +325,6 @@ fn sha256(path: &Path) -> Result<String> {
 }
 
 fn download(model: &ModelInfo, target: &Path, progress: impl Fn(u64) -> Result<()>) -> Result<()> {
-    let bad = |e: &dyn std::fmt::Display| Error::Download(e.to_string());
     let tls = ureq::tls::TlsConfig::builder()
         // Magasin de certificats du système : fonctionne derrière un proxy d'entreprise.
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -336,7 +353,7 @@ fn download(model: &ModelInfo, target: &Path, progress: impl Fn(u64) -> Result<(
         progress(received)
     })
     .map_err(|e| match e {
-        Received::Failed(e) => bad(&e),
+        Received::Failed(detail) => Error::Download(detail),
         Received::Stopped(e) => e,
     })?;
     file.sync_all().map_err(|e| Error::file(target, e))
@@ -344,7 +361,7 @@ fn download(model: &ModelInfo, target: &Path, progress: impl Fn(u64) -> Result<(
 
 enum Received {
     /// Le réseau a échoué.
-    Failed(Box<dyn std::error::Error + Send + Sync>),
+    Failed(Text),
     /// Le destinataire n'en veut plus.
     Stopped(Error),
 }
@@ -387,12 +404,15 @@ fn receive<R: Read>(
                 last = Instant::now();
                 take(Some(&data)).map_err(Received::Stopped)?;
             }
-            Ok(Err(e)) => return Err(Received::Failed(e)),
+            Ok(Err(e)) => return Err(Received::Failed(Text::raw(e))),
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
             Err(RecvTimeoutError::Timeout) => {
                 take(None).map_err(Received::Stopped)?;
                 if last.elapsed() > patience {
-                    return Err(Received::Failed("la connexion ne répond plus".into()));
+                    return Err(Received::Failed(text!(
+                        "la connexion ne répond plus",
+                        "the connection stopped responding"
+                    )));
                 }
             }
         }

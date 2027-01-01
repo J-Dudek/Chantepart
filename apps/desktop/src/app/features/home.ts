@@ -1,63 +1,63 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { I18n } from '../core/i18n/i18n';
 import { Store } from '../core/store';
 import { clock } from '../core/timing';
+import { Language } from './language';
 
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Language],
   template: `
     <main>
+      <app-language />
       <header>
         <img src="logo.svg" alt="" width="72" height="72" />
         <h1>Chantepart</h1>
-        <p>Un morceau ou une partition, écrits pour votre instrument et votre niveau.</p>
+        <p>{{ t().home.tagline }}</p>
       </header>
 
       @if (store.interrupted() !== null) {
         <section class="interrupted" aria-labelledby="interrupted">
-          <h2 id="interrupted">Reprendre « {{ store.interrupted() || 'Sans titre' }} » ?</h2>
-          <p>Chantepart s’est arrêté avant l’enregistrement. Votre travail est intact.</p>
+          <h2 id="interrupted">{{ t().home.resume(store.interrupted() || t().untitled) }}</h2>
+          <p>{{ t().home.resumeText }}</p>
           <div class="actions">
-            <button type="button" class="j6n-btn" (click)="store.recover()">Reprendre</button>
-            <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.discard()">Y renoncer</button>
+            <button type="button" class="j6n-btn" (click)="store.recover()">{{ t().home.resumeYes }}</button>
+            <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.discard()">
+              {{ t().home.resumeNo }}
+            </button>
           </div>
         </section>
       }
 
       @if (store.recording(); as take) {
         <section aria-labelledby="take">
-          <h2 id="take">Enregistrement en cours</h2>
+          <h2 id="take">{{ t().home.recording }}</h2>
           <p class="take j6n-mono">{{ clock(take.seconds) }}</p>
           <div
             class="meter"
             role="meter"
-            aria-label="Niveau du micro"
+            [attr.aria-label]="t().home.micLevel"
             aria-valuemin="0"
             aria-valuemax="100"
             [attr.aria-valuenow]="level()"
           >
             <div [style.width.%]="level()"></div>
           </div>
-          <p class="j6n-muted">
-            Chantez ou jouez seul, près du micro. Un bruit de fond régulier ne gêne pas, une musique si.
-          </p>
+          <p class="j6n-muted">{{ t().home.micHint }}</p>
           <div class="actions">
             <button type="button" class="j6n-btn" (click)="store.stopRecording(true)">
-              Terminer et écrire la partition
+              {{ t().home.finish }}
             </button>
             <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.stopRecording(false)">
-              Abandonner
+              {{ t().home.abandon }}
             </button>
           </div>
         </section>
       } @else if (store.picked(); as picked) {
         @if (picked.kind === 'pages') {
           <section aria-labelledby="picked">
-            <h2 id="picked">
-              {{
-                store.order().length === 1 ? 'Partition à lire' : store.order().length + ' fichiers à lire'
-              }}
-            </h2>
+            <h2 id="picked">{{ t().home.toRead(store.order().length) }}</h2>
             <ol class="files">
               @for (page of store.order(); track page) {
                 <li>
@@ -65,7 +65,7 @@ import { clock } from '../core/timing';
                   @if (store.order().length > 1) {
                     <button
                       type="button"
-                      [attr.aria-label]="'Avancer ' + picked.names[page]"
+                      [attr.aria-label]="t().home.forward(picked.names[page]!)"
                       [disabled]="$first"
                       (click)="store.raisePage($index)"
                     >
@@ -73,7 +73,7 @@ import { clock } from '../core/timing';
                     </button>
                     <button
                       type="button"
-                      [attr.aria-label]="'Retirer ' + picked.names[page]"
+                      [attr.aria-label]="t().home.remove(picked.names[page]!)"
                       (click)="store.removePage($index)"
                     >
                       ×
@@ -82,78 +82,86 @@ import { clock } from '../core/timing';
                 </li>
               }
             </ol>
-            <p class="j6n-muted">
-              Les fichiers forment les pages d’une même partition, dans cet ordre. Comptez une demi-minute par
-              page, un peu plus pour une photo.
-            </p>
+            <p class="j6n-muted">{{ t().home.pagesHint }}</p>
             <div class="actions">
-              <button type="button" class="j6n-btn" (click)="store.open(false)">Lire la partition</button>
+              <button type="button" class="j6n-btn" (click)="store.open(false)">{{ t().home.read }}</button>
               <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.browse('score')">
-                Ajouter des pages
+                {{ t().home.addPages }}
               </button>
-              <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.unpick()">Annuler</button>
+              <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.unpick()">
+                {{ t().cancel }}
+              </button>
             </div>
           </section>
         } @else {
           <section aria-labelledby="picked">
             <h2 id="picked">{{ picked.names[0] }}</h2>
-            <p>Que contient ce fichier ?</p>
+            <p>{{ t().home.inside }}</p>
             <div class="choices">
               <button type="button" class="choice" (click)="store.open(false)">
-                <strong>Un morceau complet</strong>
-                <span>La voix est d’abord séparée des instruments. Comptez quelques minutes.</span>
+                <strong>{{ t().home.wholeSong }}</strong>
+                <span>{{ t().home.wholeSongText }}</span>
               </button>
               <button type="button" class="choice" (click)="store.open(true)">
-                <strong>Une voix seule</strong>
-                <span>Un chant a cappella ou un enregistrement au micro. Quelques secondes suffisent.</span>
+                <strong>{{ t().home.voiceOnly }}</strong>
+                <span>{{ t().home.voiceOnlyText }}</span>
               </button>
             </div>
             <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.unpick()">
-              Choisir un autre fichier
+              {{ t().home.otherFile }}
             </button>
           </section>
         }
       } @else {
         <div class="choices">
           <section class="j6n-upload" aria-labelledby="song">
-            <h2 id="song">Depuis un morceau</h2>
-            <p>La mélodie chantée devient une partition.</p>
-            <button type="button" class="j6n-btn" (click)="store.browse('song')">Choisir un morceau</button>
-            <button type="button" class="j6n-btn j6n-btn--secondary j6n-btn--sm" (click)="store.record()">
-              Chanter au micro
+            <h2 id="song">{{ t().home.song }}</h2>
+            <p>{{ t().home.songText }}</p>
+            <button type="button" class="j6n-btn" (click)="store.browse('song')">
+              {{ t().home.chooseSong }}
             </button>
-            <p class="j6n-upload__hint">MP3, WAV, FLAC, OGG, M4A ou AIFF, 15 minutes au plus</p>
+            <button type="button" class="j6n-btn j6n-btn--secondary j6n-btn--sm" (click)="store.record()">
+              {{ t().home.sing }}
+            </button>
+            <p class="j6n-upload__hint">{{ t().home.songFormats }}</p>
           </section>
           <section class="j6n-upload" aria-labelledby="score">
-            <h2 id="score">Depuis une partition</h2>
-            <p>Un scan ou une photo devient une partition nette, à corriger, transposer et imprimer.</p>
+            <h2 id="score">{{ t().home.score }}</h2>
+            <p>{{ t().home.scoreText }}</p>
             <button type="button" class="j6n-btn" (click)="store.browse('score')">
-              Choisir une partition
+              {{ t().home.chooseScore }}
             </button>
-            <p class="j6n-upload__hint">PDF, JPEG, PNG, TIFF, WebP ou MusicXML, 40 pages au plus</p>
+            <p class="j6n-upload__hint">{{ t().home.scoreFormats }}</p>
             @if (!store.readsScores()) {
-              <p class="j6n-upload__hint">Sur cet ordinateur, seuls les fichiers MusicXML s’ouvrent.</p>
+              <p class="j6n-upload__hint">{{ t().home.onlyMusicXml }}</p>
             }
           </section>
         </div>
         <p class="project">
-          Glissez vos fichiers n’importe où dans la fenêtre, ou
+          {{ t().home.dropHint }}
           <button type="button" class="j6n-btn j6n-btn--ghost j6n-btn--sm" (click)="store.browse('project')">
-            ouvrez un projet
+            {{ t().home.openProject }}
           </button>
         </p>
       }
 
       <footer>
-        <p>
-          Tout se passe sur votre ordinateur. Une partition tirée d’une œuvre protégée est réservée à votre
-          usage personnel.
-        </p>
-        <p>Version {{ store.version() }}</p>
+        <p>{{ t().home.legal }}</p>
+        <p>{{ t().home.version(store.version()) }}</p>
       </footer>
     </main>
   `,
   styles: `
+    :host {
+      position: relative;
+      display: block;
+      min-height: 100%;
+    }
+    app-language {
+      position: absolute;
+      top: var(--j6n-space-4);
+      right: var(--j6n-space-4);
+    }
     main {
       display: flex;
       flex-direction: column;
@@ -291,6 +299,7 @@ import { clock } from '../core/timing';
 })
 export class Home {
   protected readonly store = inject(Store);
+  protected readonly t = inject(I18n).t;
   protected readonly clock = clock;
   /** Niveau en décibels ramené de 0 à 100, plus parlant que la crête brute. */
   protected readonly level = computed(() => {

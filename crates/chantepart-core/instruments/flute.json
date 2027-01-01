@@ -1,7 +1,7 @@
 {
   "id": "flute",
-  "name": "Flûte traversière",
-  "family": "Flûtes",
+  "name": { "fr": "Flûte traversière", "en": "Flute" },
+  "family": { "fr": "Flûtes", "en": "Flutes" },
   "aliases": ["flute", "flute traversiere", "flauto", "fl"],
   "transposition": 0,
   "clef": "G2",

@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, Text, text};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
@@ -31,8 +31,12 @@ pub struct Source {
     pub title: Option<String>,
 }
 
-fn unreadable(what: &str) -> Error {
-    Error::Sheet(format!("{what} est illisible ou abîmé."))
+/// `fr` et `en` désignent ce qui n'a pas pu être lu.
+fn unreadable(fr: &str, en: &str) -> Error {
+    Error::Sheet(Text {
+        fr: format!("{fr} est illisible ou abîmé."),
+        en: format!("{en} is unreadable or damaged."),
+    })
 }
 
 /// Ouvre un fichier, reconnu à son contenu et non à son extension.
@@ -41,7 +45,10 @@ pub fn open(path: &Path) -> Result<Source> {
         .map_err(|e| Error::file(path, e))?
         .len();
     if size > MAX_FILE {
-        return Err(Error::Sheet("Ce fichier est trop volumineux.".into()));
+        return Err(Error::Sheet(text!(
+            "Ce fichier est trop volumineux.",
+            "This file is too large."
+        )));
     }
     read(std::fs::read(path).map_err(|e| Error::file(path, e))?)
 }
@@ -50,11 +57,12 @@ pub fn read(data: Vec<u8>) -> Result<Source> {
     let source = if data.starts_with(b"%PDF-") {
         pdf(data)?
     } else if is_heic(&data) {
-        return Err(Error::Sheet(
+        return Err(Error::Sheet(text!(
             "Les photos HEIC (iPhone) ne sont pas lues. Exportez-les en JPEG, ou choisissez \
-             « Le plus compatible » dans Réglages, Appareil photo, Formats."
-                .into(),
-        ));
+             « Le plus compatible » dans Réglages, Appareil photo, Formats.",
+            "HEIC photos (iPhone) are not supported. Export them as JPEG, or choose “Most \
+             Compatible” in Settings, Camera, Formats."
+        )));
     } else {
         Source {
             pages: picture(data)?,
@@ -68,8 +76,9 @@ pub fn read(data: Vec<u8>) -> Result<Source> {
 }
 
 fn too_long() -> Error {
-    Error::Sheet(format!(
-        "Ce fichier dépasse {MAX_PAGES} pages : découpez-le et ouvrez les morceaux l'un après l'autre."
+    Error::Sheet(text!(
+        "Ce fichier dépasse {MAX_PAGES} pages : découpez-le et ouvrez les morceaux l'un après l'autre.",
+        "This file has more than {MAX_PAGES} pages: split it and open the pieces one by one."
     ))
 }
 
@@ -82,14 +91,15 @@ fn is_heic(data: &[u8]) -> bool {
 
 fn pdf(data: Vec<u8>) -> Result<Source> {
     let document = Pdf::new(Arc::new(data)).map_err(|e| match e {
-        LoadPdfError::Decryption(_) => Error::Sheet(
-            "Ce PDF est protégé par un mot de passe : ouvrez une version sans protection.".into(),
-        ),
-        LoadPdfError::Invalid => unreadable("Ce PDF"),
+        LoadPdfError::Decryption(_) => Error::Sheet(text!(
+            "Ce PDF est protégé par un mot de passe : ouvrez une version sans protection.",
+            "This PDF is password-protected: open an unprotected copy."
+        )),
+        LoadPdfError::Invalid => unreadable("Ce PDF", "This PDF"),
     })?;
     let pages = document.pages();
     if pages.is_empty() {
-        return Err(unreadable("Ce PDF"));
+        return Err(unreadable("Ce PDF", "This PDF"));
     }
     if pages.len() > MAX_PAGES {
         return Err(too_long());
@@ -99,7 +109,7 @@ fn pdf(data: Vec<u8>) -> Result<Source> {
     for page in pages.iter() {
         let (width, height) = page.render_dimensions();
         if !(width >= 1.0 && height >= 1.0) {
-            return Err(unreadable("Une page de ce PDF"));
+            return Err(unreadable("Une page de ce PDF", "A page of this PDF"));
         }
         let scale = (DPI / 72.0)
             .min((MAX_RENDER / (width * height)).sqrt())
@@ -123,7 +133,10 @@ fn pdf(data: Vec<u8>) -> Result<Source> {
             .iter()
             .map(|p| luma(p[0], p[1], p[2]))
             .collect();
-        out.push(GrayImage::from_raw(width, height, gray).ok_or_else(|| unreadable("Ce PDF"))?);
+        out.push(
+            GrayImage::from_raw(width, height, gray)
+                .ok_or_else(|| unreadable("Ce PDF", "This PDF"))?,
+        );
     }
     Ok(Source {
         pages: out,
@@ -164,12 +177,12 @@ fn pdf_text(raw: &[u8]) -> String {
 fn picture(data: Vec<u8>) -> Result<Vec<GrayImage>> {
     let mut reader = ImageReader::new(Cursor::new(&data))
         .with_guessed_format()
-        .map_err(|_| unreadable("Cette image"))?;
+        .map_err(|_| unreadable("Cette image", "This image"))?;
     let Some(format) = reader.format() else {
-        return Err(Error::Sheet(
-            "Ce format n'est pas lu : choisissez un PDF ou une photo (JPEG, PNG, TIFF, WebP)."
-                .into(),
-        ));
+        return Err(Error::Sheet(text!(
+            "Ce format n'est pas lu : choisissez un PDF ou une photo (JPEG, PNG, TIFF, WebP).",
+            "This format is not supported: choose a PDF or a photo (JPEG, PNG, TIFF, WebP)."
+        )));
     };
     if format == ImageFormat::Tiff && frames(&data) > 1 {
         return scans(&data);
@@ -179,14 +192,18 @@ fn picture(data: Vec<u8>) -> Result<Vec<GrayImage>> {
     reader.limits(limits);
     let mut decoder = reader
         .into_decoder()
-        .map_err(|_| unreadable("Cette image"))?;
+        .map_err(|_| unreadable("Cette image", "This image"))?;
     let (width, height) = decoder.dimensions();
     if width as f32 * height as f32 > MAX_PIXELS {
-        return Err(Error::Sheet("Cette image est trop grande.".into()));
+        return Err(Error::Sheet(text!(
+            "Cette image est trop grande.",
+            "This image is too large."
+        )));
     }
     // Un téléphone note dans l'image dans quel sens il était tenu.
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| unreadable("Cette image"))?;
+    let mut image =
+        DynamicImage::from_decoder(decoder).map_err(|_| unreadable("Cette image", "This image"))?;
     image.apply_orientation(orientation);
     Ok(vec![on_paper(&image)])
 }
@@ -221,7 +238,7 @@ fn scans(data: &[u8]) -> Result<Vec<GrayImage>> {
     use tiff::ColorType;
     use tiff::decoder::{Decoder, DecodingResult};
 
-    let bad = |_| unreadable("Ce fichier TIFF");
+    let bad = |_| unreadable("Ce fichier TIFF", "This TIFF file");
     let mut decoder = Decoder::new(Cursor::new(data)).map_err(bad)?;
     let mut pages = Vec::new();
     loop {
@@ -231,7 +248,7 @@ fn scans(data: &[u8]) -> Result<Vec<GrayImage>> {
         }
         let kind = decoder.colortype().map_err(bad)?;
         let DecodingResult::U8(raw) = decoder.read_image().map_err(bad)? else {
-            return Err(unreadable("Ce fichier TIFF"));
+            return Err(unreadable("Ce fichier TIFF", "This TIFF file"));
         };
         let gray: Vec<u8> = match kind {
             ColorType::Gray(8) => raw,
@@ -255,15 +272,15 @@ fn scans(data: &[u8]) -> Result<Vec<GrayImage>> {
                 .map(|p| luma(p[0], p[1], p[2]))
                 .collect(),
             _ => {
-                return Err(Error::Sheet(
-                    "Ce fichier TIFF utilise un format de couleurs inhabituel : exportez-le en PDF."
-                        .into(),
-                ));
+                return Err(Error::Sheet(text!(
+                    "Ce fichier TIFF utilise un format de couleurs inhabituel : exportez-le en PDF.",
+                    "This TIFF file uses an unusual color format: export it as PDF."
+                )));
             }
         };
         pages.push(
             GrayImage::from_raw(width, height, gray)
-                .ok_or_else(|| unreadable("Ce fichier TIFF"))?,
+                .ok_or_else(|| unreadable("Ce fichier TIFF", "This TIFF file"))?,
         );
         if !decoder.more_images() {
             return Ok(pages);

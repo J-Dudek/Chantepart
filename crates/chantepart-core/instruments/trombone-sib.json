@@ -1,7 +1,7 @@
 {
   "id": "trombone-sib",
-  "name": "Trombone si♭ (clé de sol)",
-  "family": "Cuivres",
+  "name": { "fr": "Trombone si♭ (clé de sol)", "en": "B♭ trombone (treble clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["trombone"],
   "transposition": 14,
   "clef": "G2",

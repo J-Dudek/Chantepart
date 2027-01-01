@@ -1,7 +1,7 @@
 {
   "id": "trombone",
-  "name": "Trombone",
-  "family": "Cuivres",
+  "name": { "fr": "Trombone", "en": "Trombone" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["trombone", "tbn", "trb", "posaune"],
   "transposition": 0,
   "clef": "F4",

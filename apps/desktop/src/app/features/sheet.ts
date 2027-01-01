@@ -9,22 +9,17 @@ import {
   viewChild,
 } from '@angular/core';
 import { Engraver } from '../core/engraver';
+import { I18n } from '../core/i18n/i18n';
 import { Messages } from '../core/messages';
 import { Issue, Paper, Part, ScoreFormat } from '../core/model';
 import { Player } from '../core/player';
 import { Desk, heading } from '../core/sheet/desk';
 import { PER_LINE, STAFF, forScreen } from '../core/sheet/layout';
-import {
-  ACCIDENTAL_NAMES,
-  ACCIDENTAL_SIGNS,
-  FIGURE_NAMES,
-  KEYS,
-  noteName,
-  quarters,
-} from '../core/sheet/names';
+import { ACCIDENTAL_SIGNS, KEYS, noteName } from '../core/sheet/names';
 import { ACCIDENTALS, Accidental, NOTE_TYPES, NoteType } from '../core/sheet/note-edits';
 import { Store } from '../core/store';
 import { clock } from '../core/timing';
+import { Language } from './language';
 import { Original } from './original';
 import { PageView } from './page-view';
 import { ScoreView } from './score-view';
@@ -40,11 +35,7 @@ const FIGURE_KEYS: Readonly<Record<string, NoteType>> = {
   '2': '32nd',
 };
 
-const PAPERS: readonly { id: Paper; name: string }[] = [
-  { id: 'A4', name: 'page A4' },
-  { id: 'A5', name: 'page A5' },
-  { id: 'Lyre', name: 'A5 couché, pour lyre' },
-];
+const PAPERS: readonly Paper[] = ['A4', 'A5', 'Lyre'];
 
 const range = (from: number, to: number, step = 1): number[] =>
   Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => +(from + i * step).toFixed(1));
@@ -53,7 +44,7 @@ const range = (from: number, to: number, step = 1): number[] =>
 @Component({
   selector: 'app-sheet',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Original, PageView, ScoreView, Version],
+  imports: [Language, Original, PageView, ScoreView, Version],
   templateUrl: './sheet.html',
   styleUrls: ['./editor.css', './sheet.css'],
   host: { '(document:keydown)': 'key($event)' },
@@ -62,24 +53,24 @@ export class SheetScreen {
   protected readonly store = inject(Store);
   protected readonly desk = inject(Desk);
   protected readonly messages = inject(Messages);
+  protected readonly i18n = inject(I18n);
+  protected readonly t = this.i18n.t;
   protected readonly player = inject(Player);
   private readonly engraver = inject(Engraver);
 
   protected readonly types = NOTE_TYPES;
-  protected readonly figureNames = FIGURE_NAMES;
   protected readonly accidentals = ACCIDENTALS;
-  protected readonly accidentalNames = ACCIDENTAL_NAMES;
   protected readonly accidentalSigns = ACCIDENTAL_SIGNS;
   protected readonly keys = KEYS;
   protected readonly papers = PAPERS;
   protected readonly sizes = range(STAFF.min, STAFF.max, STAFF.step);
   protected readonly perLine = range(PER_LINE.min, PER_LINE.max);
   protected readonly spacings = [
-    { value: 0, name: 'serré' },
-    { value: null, name: 'normal' },
-    { value: 10, name: 'large' },
-    { value: 18, name: 'très large' },
-  ];
+    { value: 0, id: 'tight' },
+    { value: null, id: 'normal' },
+    { value: 10, id: 'wide' },
+    { value: 18, id: 'widest' },
+  ] as const;
   protected readonly speeds = [0.5, 0.6, 0.7, 0.8, 0.9, 1];
   protected readonly clock = clock;
 
@@ -90,7 +81,12 @@ export class SheetScreen {
   protected readonly choosing = signal(false);
   protected readonly pages = signal<readonly string[]>([]);
   protected readonly paging = signal(false);
-  protected readonly result = signal('');
+  /** Mise en page obtenue : nombre de pages, hauteur des portées, débordement. */
+  private readonly laid = signal<{ pages: number; staff: number; overflow: boolean } | null>(null);
+  protected readonly result = computed(() => {
+    const laid = this.laid();
+    return laid ? this.t().sheet.result(laid.pages, this.i18n.number(laid.staff, 1), laid.overflow) : '';
+  });
   private readonly menu = viewChild.required<ElementRef<HTMLElement>>('menu');
 
   private readonly xml = computed(() => this.desk.part()?.xml ?? '');
@@ -103,7 +99,7 @@ export class SheetScreen {
     const note = this.player.note();
     return typeof note === 'string' ? note : null;
   });
-  protected readonly paper = computed(() => PAPERS.find((p) => p.id === this.desk.layout().paper)!.name);
+  protected readonly paper = computed(() => this.t().sheet.papers[this.desk.layout().paper]);
   protected readonly toCheck = computed(() => this.desk.part()?.issues.filter((i) => !i.fixed) ?? []);
   protected readonly repaired = computed(() => this.desk.part()?.issues.filter((i) => i.fixed) ?? []);
   protected readonly hasOriginal = computed(
@@ -136,8 +132,10 @@ export class SheetScreen {
       return '';
     }
     const { actual, expected } = fill;
-    const length = actual === expected ? '' : ` (${quarters(actual)} sur ${expected.toLocaleString('fr')})`;
-    return `${noteName(facts)}, mesure ${facts.measure}${length}`;
+    const words = this.t();
+    const short = words.sheet.filled(words.music.quarters(actual), this.i18n.number(expected));
+    const place = words.sheet.one(noteName(facts, words), facts.measure);
+    return actual === expected ? place : place + short;
   });
 
   constructor() {
@@ -155,11 +153,7 @@ export class SheetScreen {
           .then(({ pages, fitted }) => {
             if (!stale) {
               this.pages.set(pages);
-              this.result.set(
-                (fitted.overflow ? 'Trop long pour une seule page. ' : '') +
-                  `${pages.length} page${pages.length > 1 ? 's' : ''}, ` +
-                  `portées de ${fitted.staff.toLocaleString('fr', { maximumFractionDigits: 1 })} mm`,
-              );
+              this.laid.set({ pages: pages.length, staff: fitted.staff, overflow: fitted.overflow });
             }
           })
           .catch((error: unknown) => this.messages.fail(error))
@@ -286,7 +280,7 @@ export class SheetScreen {
         rate: sheet.performRate,
       });
       if (!heard) {
-        this.messages.info.set('Il n’y a aucune note à jouer dans cette partie.');
+        this.messages.tell((t) => t.sheet.nothingToPlay);
       }
     } catch (error) {
       this.messages.fail(error);

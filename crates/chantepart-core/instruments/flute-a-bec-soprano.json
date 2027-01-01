@@ -1,7 +1,7 @@
 {
   "id": "flute-a-bec-soprano",
-  "name": "Flûte à bec soprano",
-  "family": "Flûtes",
+  "name": { "fr": "Flûte à bec soprano", "en": "Soprano recorder" },
+  "family": { "fr": "Flûtes", "en": "Flutes" },
   "aliases": ["flute a bec", "recorder"],
   "transposition": -12,
   "clef": "G2",

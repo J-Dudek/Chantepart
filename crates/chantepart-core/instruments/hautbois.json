@@ -1,7 +1,7 @@
 {
   "id": "hautbois",
-  "name": "Hautbois",
-  "family": "Bois",
+  "name": { "fr": "Hautbois", "en": "Oboe" },
+  "family": { "fr": "Bois", "en": "Woodwinds" },
   "aliases": ["hautbois", "oboe", "htb"],
   "transposition": 0,
   "clef": "G2",

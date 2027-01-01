@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::arrange::Arrangement;
 use crate::instrument::{self, Clef};
+use crate::lang::Lang;
 use crate::notation::{BEAT, Figure, Meter, Note, beam_groups, measures, normalise_as};
 use crate::repeats::{self, Section};
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 /// Au-delà, le projet est jugé incohérent.
 const MAX_MEASURES: u32 = 2_000;
@@ -43,10 +44,11 @@ pub struct Engraving {
     pub passes: BTreeMap<u32, u32>,
 }
 
-pub fn export(score: &Arrangement, view: &View) -> Result<Engraving> {
+/// Écrit la partition. `lang` est la langue de son en-tête.
+pub fn export(score: &Arrangement, view: &View, lang: Lang) -> Result<Engraving> {
     let instrument = instrument::find(&score.instrument)?;
     if !(2..=4).contains(&score.meter) || !(-7..=7).contains(&score.key.fifths) {
-        return Err(Error::Invalid("mesure ou tonalité".into()));
+        return Err(Error::Invalid(text!("mesure ou tonalité", "meter or key")));
     }
     let meter = score.time();
     let bar = meter.bar();
@@ -69,6 +71,11 @@ pub fn export(score: &Arrangement, view: &View) -> Result<Engraving> {
 
     let mut x = String::with_capacity(64 * 1024);
     let title = escape(&score.title);
+    let level = score.level.name();
+    let subtitle = Text {
+        fr: format!("{}, niveau {}", instrument.name.fr, level.fr.to_lowercase()),
+        en: format!("{}, {} level", instrument.name.en, level.en.to_lowercase()),
+    };
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<score-partwise version=\"4.0\">\n");
     let _ = write!(
         x,
@@ -80,18 +87,9 @@ pub fn export(score: &Arrangement, view: &View) -> Result<Engraving> {
          </score-part></part-list>\n<part id=\"P1\">\n",
         escape(&score.artist),
         credit("title", "center", "top", &score.title),
-        credit(
-            "part name",
-            "left",
-            "bottom",
-            &format!(
-                "{}, niveau {}",
-                instrument.name,
-                score.level.name().to_lowercase()
-            ),
-        ),
+        credit("part name", "left", "bottom", subtitle.get(lang),),
         credit("composer", "right", "bottom", &score.artist),
-        escape(&instrument.name),
+        escape(instrument.name.get(lang)),
     );
 
     let empty = |i: usize| {
@@ -527,7 +525,15 @@ mod tests {
     }
 
     fn plain(score: &Arrangement) -> Result<String> {
-        export(score, &View::default()).map(|e| e.xml)
+        export(score, &View::default(), Lang::Fr).map(|e| e.xml)
+    }
+
+    #[test]
+    fn en_tete_dans_la_langue_choisie() {
+        let score = score("clarinette-sib");
+        let of = |lang| export(&score, &View::default(), lang).unwrap().xml;
+        assert!(of(Lang::Fr).contains(">Clarinette si♭, niveau expert<"));
+        assert!(of(Lang::En).contains(">B♭ clarinet, expert level<"));
     }
 
     #[test]
@@ -639,6 +645,7 @@ mod tests {
                 lyrics: true,
                 ..View::default()
             },
+            Lang::Fr,
         )
         .unwrap();
         assert_eq!(full.xml.matches("<measure ").count(), 8);
@@ -650,6 +657,7 @@ mod tests {
                 lyrics: true,
                 ..View::default()
             },
+            Lang::Fr,
         )
         .unwrap();
         svg2pdf::usvg::roxmltree::Document::parse(&short.xml).unwrap();
@@ -686,6 +694,7 @@ mod tests {
                 lyrics: true,
                 ..View::default()
             },
+            Lang::Fr,
         )
         .unwrap()
         .xml;
@@ -723,6 +732,7 @@ mod tests {
                     chords,
                     ..View::default()
                 },
+                Lang::Fr,
             )
             .unwrap()
             .xml

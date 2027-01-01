@@ -1,7 +1,7 @@
 {
   "id": "trompette-ut",
-  "name": "Trompette en ut",
-  "family": "Cuivres",
+  "name": { "fr": "Trompette en ut", "en": "C trumpet" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["trompette", "trumpet"],
   "transposition": 0,
   "clef": "G2",

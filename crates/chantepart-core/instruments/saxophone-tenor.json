@@ -1,7 +1,7 @@
 {
   "id": "saxophone-tenor",
-  "name": "Saxophone ténor",
-  "family": "Saxophones",
+  "name": { "fr": "Saxophone ténor", "en": "Tenor saxophone" },
+  "family": { "fr": "Saxophones", "en": "Saxophones" },
   "aliases": ["saxophone tenor", "sax tenor", "saxo tenor", "tenor sax", "tenor saxophone", "tenor"],
   "transposition": 14,
   "clef": "G2",

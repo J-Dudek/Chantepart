@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod failure;
 mod paths;
 mod recorder;
 mod recovery;
@@ -91,6 +92,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::bootstrap,
+            commands::set_language,
             commands::install_models,
             commands::import_model,
             commands::pick_file,

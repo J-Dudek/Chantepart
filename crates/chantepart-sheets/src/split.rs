@@ -7,6 +7,8 @@
 
 use std::collections::BTreeMap;
 
+use chantepart_core::text;
+
 use crate::check::Issue;
 use crate::music;
 use crate::names::{self, Credit};
@@ -65,9 +67,12 @@ pub fn merge(documents: Vec<Element>) -> Option<(Element, Vec<Issue>)> {
         }
         let count = score.all("part").count();
         if next.all("part").count() != count {
-            issues.push(Issue::whole(
-                "Toutes les pages n’ont pas le même nombre de portées par ligne : vérifiez leur ordre et leur contenu.",
-            ));
+            issues.push(Issue::whole(text!(
+                "Toutes les pages n’ont pas le même nombre de portées par ligne : vérifiez leur \
+                 ordre et leur contenu.",
+                "The pages do not all have the same number of staves per system: check their order \
+                 and contents."
+            )));
         }
         for (own, other) in score.all_mut("part").zip(next.all("part")) {
             for (i, measure) in other.all("measure").enumerate() {

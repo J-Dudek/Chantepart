@@ -1,45 +1,40 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { I18n } from '../core/i18n/i18n';
 import { Store } from '../core/store';
+import { Language } from './language';
 
 @Component({
   selector: 'app-setup',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Language],
   template: `
     <main>
       <img src="logo.svg" alt="" width="72" height="72" />
       @if (song()) {
-        <h1>Une étape avant le premier morceau</h1>
-        <p>
-          Pour reconnaître le chant, Chantepart a besoin de deux modèles d’analyse ({{ total() }}&nbsp;Mo).
-          Ils sont téléchargés une seule fois ; ensuite, tout fonctionne sans connexion et vos morceaux ne
-          quittent pas votre ordinateur.
-        </p>
+        <h1>{{ t().setup.song }}</h1>
+        <p>{{ t().setup.songText(total()) }}</p>
       } @else {
-        <h1>Une étape avant la première partition</h1>
-        <p>
-          Les partitions sont lues par Audiveris, un logiciel libre indépendant de Chantepart ({{
-            total()
-          }}&nbsp;Mo). Il est téléchargé une seule fois chez ses auteurs, sans rien installer sur votre
-          système ; ensuite, tout fonctionne sans connexion et vos partitions ne quittent pas votre
-          ordinateur.
-        </p>
+        <h1>{{ t().setup.score }}</h1>
+        <p>{{ t().setup.scoreText(total()) }}</p>
       }
       <ul>
         @for (model of list(); track model.name) {
           <li>
             <strong>{{ model.name }}</strong>
-            <span>{{ model.role }}</span>
-            <span class="j6n-muted">{{ model.licence }}</span>
+            <span>{{ i18n.say(model.role) }}</span>
+            <span class="j6n-muted">{{ i18n.say(model.licence) }}</span>
           </li>
         }
       </ul>
       <div class="j6n-row">
-        <button type="button" class="j6n-btn" (click)="store.install()">Télécharger</button>
-        <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.unpick()">Pas maintenant</button>
+        <button type="button" class="j6n-btn" (click)="store.install()">{{ t().setup.download }}</button>
+        <button type="button" class="j6n-btn j6n-btn--ghost" (click)="store.unpick()">
+          {{ t().setup.later }}
+        </button>
       </div>
       <details>
-        <summary>Le téléchargement est bloqué sur ce poste ?</summary>
-        <p>Récupérez ces fichiers depuis un autre ordinateur, puis importez-les un par un :</p>
+        <summary>{{ t().setup.blocked }}</summary>
+        <p>{{ t().setup.blockedText }}</p>
         <ul>
           @for (model of list(); track model.name) {
             <li>
@@ -48,12 +43,19 @@ import { Store } from '../core/store';
           }
         </ul>
         <button type="button" class="j6n-btn j6n-btn--secondary j6n-btn--sm" (click)="store.importModel()">
-          Importer un fichier
+          {{ t().setup.import }}
         </button>
       </details>
+      <!-- En dernier : le premier bouton atteint au clavier reste le téléchargement. -->
+      <app-language />
     </main>
   `,
   styles: `
+    :host {
+      position: relative;
+      display: block;
+      min-height: 100%;
+    }
     main {
       max-width: 640px;
       margin: 0 auto;
@@ -86,10 +88,17 @@ import { Store } from '../core/store';
     summary {
       cursor: pointer;
     }
+    app-language {
+      position: absolute;
+      top: var(--j6n-space-4);
+      right: var(--j6n-space-4);
+    }
   `,
 })
 export class Setup {
   protected readonly store = inject(Store);
+  protected readonly i18n = inject(I18n);
+  protected readonly t = this.i18n.t;
   protected readonly song = computed(() => this.store.need() === 'song');
   protected readonly list = computed(() => (this.song() ? this.store.missing() : this.store.engine()));
   protected readonly total = computed(() =>

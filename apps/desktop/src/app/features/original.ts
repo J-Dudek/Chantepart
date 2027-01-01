@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Backend } from '../core/backend';
+import { I18n } from '../core/i18n/i18n';
 import { Messages } from '../core/messages';
 import { Frame } from '../core/model';
 
@@ -22,7 +23,7 @@ import { Frame } from '../core/model';
     <div class="zoom">
       <button
         type="button"
-        aria-label="Réduire l’original"
+        [attr.aria-label]="t().sheet.originalSmaller"
         [disabled]="scale() <= 1"
         (click)="scale.set(scale() - 0.5)"
       >
@@ -30,19 +31,19 @@ import { Frame } from '../core/model';
       </button>
       <button
         type="button"
-        aria-label="Agrandir l’original"
+        [attr.aria-label]="t().sheet.originalLarger"
         [disabled]="scale() >= 3"
         (click)="scale.set(scale() + 0.5)"
       >
         +
       </button>
     </div>
-    <div class="view" tabindex="0" role="region" aria-label="Original">
+    <div class="view" tabindex="0" role="region" [attr.aria-label]="t().sheet.original">
       <div [style.width.%]="scale() * 100">
         @for (page of pages(); track page; let rank = $index) {
           <div class="page">
             @if (urls()[page]; as url) {
-              <img [src]="url" [alt]="'Original, page ' + (rank + 1)" (load)="loaded.set(loaded() + 1)" />
+              <img [src]="url" [alt]="t().sheet.originalPage(rank + 1)" (load)="loaded.set(loaded() + 1)" />
               @if (frame(); as box) {
                 @if (box.page === rank) {
                   <span
@@ -129,6 +130,7 @@ export class Original {
   readonly pages = input.required<readonly number[]>();
   readonly frame = input<Frame | null>(null);
 
+  protected readonly t = inject(I18n).t;
   private readonly backend = inject(Backend);
   private readonly messages = inject(Messages);
   private readonly mark = viewChild<ElementRef<HTMLElement>>('mark');

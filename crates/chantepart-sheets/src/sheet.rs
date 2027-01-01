@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use chantepart_core::instrument;
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::write_atomic;
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Lang, Result, Text, text};
 use serde::{Deserialize, Serialize};
 
 use crate::check::{self, Issue};
@@ -57,7 +57,7 @@ pub struct Sheet {
     /// Pages de l'original, remises à plat (JPEG).
     pub pages: Vec<Vec<u8>>,
     /// Ce qu'il faut savoir de l'ensemble.
-    pub notices: Vec<String>,
+    pub notices: Vec<Text>,
     /// Réglages d'affichage, propres à l'interface.
     pub settings: serde_json::Value,
 }
@@ -88,7 +88,7 @@ pub fn is_musicxml(path: &Path) -> bool {
 pub fn open(files: &[PathBuf], engine: &Engine, job: &Job) -> Result<Sheet> {
     let first = files
         .first()
-        .ok_or_else(|| Error::Invalid("aucun fichier choisi".into()))?;
+        .ok_or_else(|| Error::Invalid(text!("aucun fichier choisi", "no file chosen")))?;
     let name = first
         .file_name()
         .unwrap_or_default()
@@ -97,7 +97,10 @@ pub fn open(files: &[PathBuf], engine: &Engine, job: &Job) -> Result<Sheet> {
     if is_musicxml(first) {
         let size = std::fs::metadata(first).map_err(|e| Error::file(first, e))?;
         if size.len() > MAX_MUSICXML {
-            return Err(Error::Sheet("Ce fichier est trop volumineux.".into()));
+            return Err(Error::Sheet(text!(
+                "Ce fichier est trop volumineux.",
+                "This file is too large."
+            )));
         }
         let data = std::fs::read(first).map_err(|e| Error::file(first, e))?;
         return import(&data, &name);
@@ -110,8 +113,9 @@ pub fn open(files: &[PathBuf], engine: &Engine, job: &Job) -> Result<Sheet> {
         pages.extend(source.pages);
         title = title.or(source.title);
         if pages.len() > source::MAX_PAGES {
-            return Err(Error::Sheet(format!(
+            return Err(Error::Sheet(text!(
                 "Cela fait plus de {} pages : ouvrez-les en plusieurs fois.",
+                "That is more than {} pages: open them in several batches.",
                 source::MAX_PAGES
             )));
         }
@@ -159,7 +163,8 @@ fn assemble(reading: &Reading) -> Result<(Element, Vec<Issue>)> {
         .iter()
         .map(|m| xml::read(m))
         .collect::<Result<Vec<_>>>()?;
-    split::merge(documents).ok_or_else(|| Error::Sheet("Aucune musique n'a été lue.".into()))
+    split::merge(documents)
+        .ok_or_else(|| Error::Sheet(text!("Aucune musique n'a été lue.", "No music was read.")))
 }
 
 /// Pages où des mesures ne tombent pas juste. Vide si les pages lues ne se reconnaissent pas.
@@ -298,7 +303,7 @@ fn understand(
     if placed {
         write_headers(&mut score, places);
     }
-    let mut notices: Vec<String> = whole.into_iter().map(|i| i.text).collect();
+    let mut notices: Vec<Text> = whole.into_iter().map(|i| i.text).collect();
     if !cleaned.skipped.is_empty() {
         let list: Vec<String> = cleaned
             .skipped
@@ -306,12 +311,14 @@ fn understand(
             .map(|i| (i + 1).to_string())
             .collect();
         notices.push(match list.len() {
-            1 => format!(
+            1 => text!(
                 "La page {} n’a pas de portée : elle a été laissée de côté.",
+                "Page {} has no staff: it was left out.",
                 list[0]
             ),
-            _ => format!(
+            _ => text!(
                 "Les pages {} n’ont pas de portée : elles ont été laissées de côté.",
+                "Pages {} have no staff: they were left out.",
                 list.join(", ")
             ),
         });
@@ -341,8 +348,11 @@ fn understand(
             continue;
         }
         if several && !borrowed.is_empty() {
-            notices.push(format!(
-                "Une partie est imprimée plusieurs fois : {} mesure(s) mal lues sur un exemplaire viennent d’un autre.",
+            notices.push(text!(
+                "Une partie est imprimée plusieurs fois : {} mesure(s) mal lues sur un exemplaire \
+                 viennent d’un autre.",
+                "A part is printed several times: {} measure(s) misread on one copy were taken \
+                 from another.",
                 borrowed.len()
             ));
         }
@@ -380,9 +390,10 @@ fn understand(
         parts.push(part);
     }
     if parts.is_empty() {
-        return Err(Error::Sheet(
-            "Aucune note n'a été lue sur ces pages.".into(),
-        ));
+        return Err(Error::Sheet(text!(
+            "Aucune note n'a été lue sur ces pages.",
+            "No notes were read on these pages."
+        )));
     }
     Ok(Sheet {
         parts,
@@ -491,7 +502,10 @@ pub fn import(data: &[u8], file: &str) -> Result<Sheet> {
         .map(|score| describe(score, None, file, Vec::new()))
         .collect();
     if parts.is_empty() {
-        return Err(Error::Sheet("Ce fichier ne contient aucune note.".into()));
+        return Err(Error::Sheet(text!(
+            "Ce fichier ne contient aucune note.",
+            "This file contains no notes."
+        )));
     }
     Ok(Sheet {
         parts,
@@ -518,7 +532,8 @@ pub fn rewrite(text: &str, from: &str, to: &str, octaves: i32) -> Result<String>
 }
 
 /// Retire ce qui ne sert qu'à l'application, et inscrit l'en-tête : le fichier s'ouvre ailleurs.
-pub fn export(part: &Part) -> Result<String> {
+/// `lang` est la langue du nom donné à une partie qui n'en a pas.
+pub fn export(part: &Part, lang: Lang) -> Result<String> {
     let mut score = xml::parse(&part.xml)?;
     score.walk_mut(&mut |e| match e.name.as_str() {
         "note" => e.remove_attr("id"),
@@ -557,7 +572,10 @@ pub fn export(part: &Part) -> Result<String> {
         && let Some(own) = list.child_mut("score-part")
     {
         let name = if part.label.is_empty() {
-            "Partie"
+            match lang {
+                Lang::Fr => "Partie",
+                Lang::En => "Part",
+            }
         } else {
             &part.label
         };
@@ -569,7 +587,7 @@ pub fn export(part: &Part) -> Result<String> {
 
 impl Sheet {
     pub fn save(&self, path: &Path) -> Result<()> {
-        let bad = |e: &dyn std::fmt::Display| Error::Project(e.to_string());
+        let bad = |e: &dyn std::fmt::Display| Error::Project(Text::raw(e));
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
         let packed = options.compression_method(zip::CompressionMethod::Deflated);
@@ -594,7 +612,7 @@ impl Sheet {
 
     /// Ouvre une partition enregistrée. Rend rien si ce projet est celui d'un morceau.
     pub fn load(path: &Path) -> Result<Option<Self>> {
-        let bad = |e: &dyn std::fmt::Display| Error::Project(e.to_string());
+        let bad = |e: &dyn std::fmt::Display| Error::Project(Text::raw(e));
         let file = std::fs::File::open(path).map_err(|e| Error::file(path, e))?;
         let Ok(mut archive) = zip::ZipArchive::new(file) else {
             return Ok(None);
@@ -607,9 +625,9 @@ impl Sheet {
                 .take(left + 1)
                 .read_to_end(&mut out)
                 .map_err(|e| bad(&e))?;
-            left = left
-                .checked_sub(out.len() as u64)
-                .ok_or_else(|| Error::Project("fichier trop volumineux".into()))?;
+            left = left.checked_sub(out.len() as u64).ok_or_else(|| {
+                Error::Project(text!("fichier trop volumineux", "file too large"))
+            })?;
             Ok(out)
         };
         let Ok(data) = member(DATA) else {
@@ -617,12 +635,16 @@ impl Sheet {
         };
         let saved: Saved = serde_json::from_slice(&data).map_err(|e| bad(&e))?;
         if saved.version > VERSION {
-            return Err(Error::Project(
-                "il a été créé avec une version plus récente de Chantepart".into(),
-            ));
+            return Err(Error::Project(text!(
+                "il a été créé avec une version plus récente de Chantepart",
+                "it was created with a newer version of Chantepart"
+            )));
         }
         if saved.parts.is_empty() || saved.parts.len() > 200 || saved.pages > MAX_PAGES {
-            return Err(Error::Project("la partition est incohérente".into()));
+            return Err(Error::Project(text!(
+                "la partition est incohérente",
+                "the score does not make sense"
+            )));
         }
         let pages = (0..saved.pages)
             .map(|i| member(&format!("pages/{i}.jpg")))
@@ -630,7 +652,10 @@ impl Sheet {
         for part in &saved.parts {
             xml::parse(&part.xml)?;
             if part.pages.iter().any(|p| *p >= pages.len()) {
-                return Err(Error::Project("la partition est incohérente".into()));
+                return Err(Error::Project(text!(
+                    "la partition est incohérente",
+                    "the score does not make sense"
+                )));
             }
         }
         Ok(Some(Self {
@@ -722,7 +747,7 @@ mod tests {
         assert_eq!(part.frames.len(), 2);
         assert_eq!(part.pages, [0]);
         assert!(part.xml.contains("id=\"note-2\"") && part.xml.contains("source-number=\"2\""));
-        assert!(sheet.notices[0].contains("page 3"));
+        assert!(sheet.notices[0].fr.contains("page 3"));
     }
 
     #[test]
@@ -770,7 +795,7 @@ mod tests {
         part.title = "Été & fanfare".into();
         part.composer = "J. Martin".into();
         part.label = "Saxophone alto 1".into();
-        let text = export(&part).unwrap();
+        let text = export(&part, Lang::Fr).unwrap();
         assert!(!text.contains("note-1") && !text.contains("source-number"));
         assert!(text.contains("Été &amp; fanfare") && text.contains("type=\"composer\""));
         let back = import(text.as_bytes(), "b.musicxml").unwrap();

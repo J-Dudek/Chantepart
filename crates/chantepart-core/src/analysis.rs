@@ -14,7 +14,7 @@ use crate::rhythm::{self, Envelopes};
 use crate::separation::Separator;
 use crate::spoken;
 use crate::transcription::{RawNote, Transcriber};
-use crate::{Error, Result};
+use crate::{Error, Result, text};
 
 /// Tout ce que l'on retient d'un morceau pour écrire ses partitions.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -98,9 +98,10 @@ impl Analysis {
         if sane {
             Ok(())
         } else {
-            Err(Error::Project(
-                "les données d'analyse sont incohérentes".into(),
-            ))
+            Err(Error::Project(text!(
+                "les données d'analyse sont incohérentes",
+                "its analysis data does not make sense"
+            )))
         }
     }
 }

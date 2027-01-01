@@ -41,8 +41,12 @@ const part = {
   percussion: false,
   xml: xml(MEASURES),
   issues: [
-    { measure: 3, text: '3,5 noires au lieu de 4 noires', fixed: false },
-    { measure: 1, text: 'Triolet rétabli', fixed: true },
+    {
+      measure: 3,
+      text: { fr: '3,5 noires au lieu de 4 noires', en: '3.5 quarter notes instead of 4' },
+      fixed: false,
+    },
+    { measure: 1, text: { fr: 'Triolet rétabli', en: 'Triplet restored' }, fixed: true },
   ],
   pages: [0],
   frames: [1, 2, 3].map((measure) => ({
@@ -69,7 +73,12 @@ export const SHEET = {
     },
   ],
   pages: 1,
-  notices: ['La page 2 n’a pas de portée : elle a été laissée de côté.'],
+  notices: [
+    {
+      fr: 'La page 2 n’a pas de portée : elle a été laissée de côté.',
+      en: 'Page 2 has no staff: it was left out.',
+    },
+  ],
   saved: false,
   dirty: true,
   settings: null,

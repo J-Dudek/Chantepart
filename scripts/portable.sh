@@ -18,7 +18,7 @@ if [ "$system" = windows ]; then
   cp src-tauri/lib/onnxruntime.dll "$folder/lib/"
   cp "$root/LICENSE" "$folder/LICENCE.txt"
   cp "$root/LICENCES-TIERCES.md" "$folder/"
-  printf 'Tant que ce fichier est ici, Chantepart range ses modèles et ses réglages dans\r\nle dossier « donnees-chantepart », à côté du programme.\r\n' >"$folder/portable.txt"
+  printf 'Tant que ce fichier est ici, Chantepart range ses modèles et ses réglages dans\r\nle dossier « donnees-chantepart », à côté du programme.\r\n\r\nAs long as this file is here, Chantepart keeps its models and settings in the\r\n"donnees-chantepart" folder, next to the program.\r\n' >"$folder/portable.txt"
   (cd "$out" && 7z a -tzip -bso0 "Chantepart-$version-windows-x64-portable.zip" Chantepart)
   rm -r "$folder"
 else

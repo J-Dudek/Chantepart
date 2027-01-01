@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, TextStr};
 use svg2pdf::usvg::{self, ImageHrefResolver, fontdb, roxmltree};
 
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 const MAX_PAGES: usize = 200;
 const MAX_SVG: usize = 20 * 1024 * 1024;
@@ -51,9 +51,12 @@ static FONTS: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
 
 /// Assemble des pages SVG en PDF. Les ressources externes sont ignorées.
 pub fn export(pages: &[String], paper: Paper, title: &str) -> Result<Vec<u8>> {
-    let bad = |e: &dyn std::fmt::Display| Error::Export(e.to_string());
+    let bad = |e: &dyn std::fmt::Display| Error::Export(Text::raw(e));
     if pages.is_empty() || pages.len() > MAX_PAGES || pages.iter().any(|p| p.len() > MAX_SVG) {
-        return Err(Error::Export("nombre ou taille de pages inattendus".into()));
+        return Err(Error::Export(text!(
+            "nombre ou taille de pages inattendus",
+            "unexpected number or size of pages"
+        )));
     }
     let options = usvg::Options {
         fontdb: FONTS.clone(),
@@ -115,7 +118,7 @@ pub fn export(pages: &[String], paper: Paper, title: &str) -> Result<Vec<u8>> {
 /// Verovio imbrique plusieurs `<tspan>` sous un `<text>` de taille nulle, ce que le
 /// convertisseur PDF place mal. On les remplace par des textes simples équivalents.
 fn flatten_text(svg: &str) -> Result<String> {
-    let document = roxmltree::Document::parse(svg).map_err(|e| Error::Export(e.to_string()))?;
+    let document = roxmltree::Document::parse(svg).map_err(|e| Error::Export(Text::raw(e)))?;
     let mut out = String::with_capacity(svg.len());
     let mut copied = 0;
     for node in document.descendants().filter(|n| n.has_tag_name("text")) {

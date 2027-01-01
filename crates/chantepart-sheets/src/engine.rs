@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use chantepart_core::models::{ModelInfo, obtain};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::write_atomic;
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, Text, text};
 use image::GrayImage;
 
 use crate::package;
@@ -29,9 +29,15 @@ const LOG_LINES: usize = 40;
 #[cfg(not(windows))]
 const PACKAGE: ModelInfo = ModelInfo {
     name: "Audiveris 5.11",
-    role: "Lit la musique imprimée",
+    role: Text {
+        fr: "Lit la musique imprimée",
+        en: "Reads printed music",
+    },
     url: "https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-ubuntu22.04-x86_64.deb",
-    licence: "AGPL 3.0",
+    licence: Text {
+        fr: "AGPL 3.0",
+        en: "AGPL 3.0",
+    },
     size: 78_048_872,
     file: "Audiveris-5.11.0-ubuntu22.04-x86_64.deb",
     sha256: "ae714594f40e54b1a4951fc3f914f08ae38fe5d07b7f2283b1a904fdb6e0a318",
@@ -39,28 +45,46 @@ const PACKAGE: ModelInfo = ModelInfo {
 #[cfg(windows)]
 const PACKAGE: ModelInfo = ModelInfo {
     name: "Audiveris 5.11",
-    role: "Lit la musique imprimée",
+    role: Text {
+        fr: "Lit la musique imprimée",
+        en: "Reads printed music",
+    },
     url: "https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-windows-x86_64.msi",
-    licence: "AGPL 3.0",
+    licence: Text {
+        fr: "AGPL 3.0",
+        en: "AGPL 3.0",
+    },
     size: 85_062_430,
     file: "Audiveris-5.11.0-windows-x86_64.msi",
     sha256: "ac221b0d39a90e32b7f43dbf9f5d5a45ff8b5424076af21b65278955688dac71",
 };
 
 const FRENCH: ModelInfo = ModelInfo {
-    name: "Tesseract, français",
-    role: "Lit les titres et les textes",
+    name: "Tesseract (fra)",
+    role: Text {
+        fr: "Lit les titres et les textes",
+        en: "Reads titles and text",
+    },
     url: "https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.1.0/fra.traineddata",
-    licence: "Apache 2.0",
+    licence: Text {
+        fr: "Apache 2.0",
+        en: "Apache 2.0",
+    },
     size: 14_213_351,
     file: "fra.traineddata",
     sha256: "eac01c1d72540d6090facb7b2f42dd0a2ee8fc57c5be1b20548ae668e2761913",
 };
 const ENGLISH: ModelInfo = ModelInfo {
-    name: "Tesseract, anglais",
-    role: "Lit les titres et les textes",
+    name: "Tesseract (eng)",
+    role: Text {
+        fr: "Lit les titres et les textes",
+        en: "Reads titles and text",
+    },
     url: "https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.1.0/eng.traineddata",
-    licence: "Apache 2.0",
+    licence: Text {
+        fr: "Apache 2.0",
+        en: "Apache 2.0",
+    },
     size: 23_466_654,
     file: "eng.traineddata",
     sha256: "daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047",
@@ -142,10 +166,10 @@ impl Engine {
 
     pub fn install(&self, job: &Job) -> Result<()> {
         if !Self::supported() {
-            return Err(Error::Sheet(
-                "La lecture des partitions demande un ordinateur Windows ou Linux 64 bits (x86)."
-                    .into(),
-            ));
+            return Err(Error::Sheet(text!(
+                "La lecture des partitions demande un ordinateur Windows ou Linux 64 bits (x86).",
+                "Reading scores requires a 64-bit (x86) Windows or Linux computer."
+            )));
         }
         obtain(&self.dir, &self.missing(), job, |m, f| self.adopt(m, f))
     }
@@ -287,9 +311,12 @@ impl Engine {
             const BELOW_NORMAL: u32 = 0x0000_4000;
             command.creation_flags(NO_WINDOW | BELOW_NORMAL);
         }
-        let child = command
-            .spawn()
-            .map_err(|e| Error::Sheet(format!("Le moteur de lecture n'a pas pu démarrer : {e}")))?;
+        let child = command.spawn().map_err(|e| {
+            Error::Sheet(text!(
+                "Le moteur de lecture n'a pas pu démarrer : {e}",
+                "The reading engine could not start: {e}"
+            ))
+        })?;
         follow(child, pages, job, stage)
     }
 }
@@ -335,9 +362,10 @@ fn follow(mut child: Child, pages: usize, job: &Job, stage: Stage) -> Result<Str
             break Err(e);
         }
         if started.elapsed() > PATIENCE {
-            break Err(Error::Sheet(
-                "La lecture a pris trop de temps : essayez avec moins de pages à la fois.".into(),
-            ));
+            break Err(Error::Sheet(text!(
+                "La lecture a pris trop de temps : essayez avec moins de pages à la fois.",
+                "Reading took too long: try fewer pages at a time."
+            )));
         }
     };
     if outcome.is_err() {
@@ -372,24 +400,30 @@ fn reason(log: &str) -> String {
 
 fn broken(log: &str) -> Error {
     let reason = reason(log);
-    let detail = if log.contains("OutOfMemoryError") {
-        "la mémoire a manqué, essayez avec moins de pages à la fois".into()
+    let Text { fr, en } = if log.contains("OutOfMemoryError") {
+        text!(
+            "la mémoire a manqué, essayez avec moins de pages à la fois",
+            "not enough memory, try fewer pages at a time"
+        )
     } else if reason.is_empty() {
-        "arrêt inattendu".into()
+        text!("arrêt inattendu", "unexpected stop")
     } else {
-        reason
+        Text::raw(reason)
     };
-    Error::Sheet(format!("La lecture de la partition a échoué : {detail}."))
+    Error::Sheet(Text {
+        fr: format!("La lecture de la partition a échoué : {fr}."),
+        en: format!("Reading the score failed: {en}."),
+    })
 }
 
 fn nothing(log: &str) -> Error {
     if log.contains("OutOfMemoryError") {
         return broken(log);
     }
-    Error::Sheet(
-        "Aucune musique n'a été lue. Vérifiez que l'image est nette, bien éclairée et prise de face."
-            .into(),
-    )
+    Error::Sheet(text!(
+        "Aucune musique n'a été lue. Vérifiez que l'image est nette, bien éclairée et prise de face.",
+        "No music was read. Check that the image is sharp, well lit and taken straight on."
+    ))
 }
 
 /// Rassemble les fichiers produits.
@@ -435,9 +469,16 @@ fn movement(path: &Path) -> u32 {
         .unwrap_or(0)
 }
 
+pub(crate) fn unprepared(e: &dyn std::fmt::Display) -> Error {
+    Error::Sheet(text!(
+        "Page impossible à préparer : {e}.",
+        "A page could not be prepared: {e}."
+    ))
+}
+
 /// Toutes les pages dans un seul fichier, comme en produit un scanner.
 fn tiff(pages: &[&GrayImage]) -> Result<Vec<u8>> {
-    let bad = |e: tiff::TiffError| Error::Sheet(format!("Page impossible à préparer : {e}."));
+    let bad = |e: tiff::TiffError| unprepared(&e);
     let mut data = std::io::Cursor::new(Vec::new());
     let mut encoder = tiff::encoder::TiffEncoder::new(&mut data)
         .map_err(bad)?

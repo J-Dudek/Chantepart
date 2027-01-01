@@ -5,12 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use chantepart_core::models::Models;
-use chantepart_core::project::{Project, Sounds};
+use chantepart_core::project::{Project, Sounds, write_atomic};
+use chantepart_core::{Lang, text};
 use chantepart_sheets::engine::Engine;
 use chantepart_sheets::sheet::{self, Sheet};
 use chantepart_sheets::source;
 use serde::Serialize;
 
+use crate::failure::{Answer, Failure};
 use crate::recorder::Recorder;
 use crate::recovery::Recovery;
 
@@ -26,6 +28,9 @@ pub struct AppState {
     /// Réserve le dossier de travail tant que l'application est ouverte.
     _place: Option<File>,
     busy: AtomicBool,
+    /// Retient la langue choisie.
+    language: PathBuf,
+    lang: Mutex<Lang>,
     inner: Mutex<Inner>,
 }
 
@@ -39,7 +44,7 @@ pub struct Inner {
     /// Fichier à proposer dès l'ouverture de l'application.
     pub at_start: Option<Picked>,
     /// Échec du dernier traitement, pour une interface rechargée entre-temps.
-    pub failure: Option<String>,
+    pub failure: Option<Failure>,
     /// Dernier dossier où l'utilisateur a pris ou rangé un fichier.
     pub folder: Option<PathBuf>,
 }
@@ -96,8 +101,34 @@ impl AppState {
             recovery: Recovery::new(data.join(own("reprise", rank))),
             _place: place,
             busy: AtomicBool::new(false),
+            language: data.join("langue.txt"),
+            lang: Mutex::default(),
             inner: Mutex::default(),
         }
+    }
+
+    /// Langue des fenêtres du système, des fichiers et des partitions.
+    pub fn lang(&self) -> Lang {
+        *self.lang.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn speak(&self, lang: Lang) {
+        *self.lang.lock().unwrap_or_else(PoisonError::into_inner) = lang;
+    }
+
+    /// Langue au lancement : celle qui a été choisie, sinon celle du système (`locale`).
+    pub fn greet(&self, locale: &str) -> Lang {
+        let chosen = std::fs::read_to_string(&self.language).ok();
+        let lang = Lang::of(chosen.as_deref().unwrap_or(locale).trim());
+        self.speak(lang);
+        lang
+    }
+
+    /// Change de langue, et la retient pour les prochains lancements.
+    pub fn choose(&self, lang: Lang) {
+        self.speak(lang);
+        // Un dossier en lecture seule n'empêche pas de changer pour cette fois.
+        let _ = write_atomic(&self.language, lang.code().as_bytes());
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -143,9 +174,13 @@ impl AppState {
     }
 
     /// Réserve le moteur : un seul traitement long à la fois.
-    pub fn start(&self) -> Result<Busy<'_>, String> {
+    pub fn start(&self) -> Answer<Busy<'_>> {
         if self.busy.swap(true, Ordering::AcqRel) {
-            return Err("Un traitement est déjà en cours.".into());
+            return Err(text!(
+                "Un traitement est déjà en cours.",
+                "Another task is already running."
+            )
+            .into());
         }
         self.cancel.store(false, Ordering::Relaxed);
         Ok(Busy(&self.busy))
@@ -305,6 +340,18 @@ mod tests {
             state.stop();
             assert!(!state.is_busy());
         });
+    }
+
+    #[test]
+    fn retient_la_langue_choisie() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path());
+        assert_eq!(state.greet("fr-FR"), Lang::Fr);
+        // Sans choix, un autre réglage du système change la langue.
+        assert_eq!(state.greet("de"), Lang::En);
+        state.choose(Lang::Fr);
+        let next = AppState::new(dir.path());
+        assert_eq!((next.greet("en-US"), next.lang()), (Lang::Fr, Lang::Fr));
     }
 
     #[test]

@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Engraver } from '../core/engraver';
+import { I18n } from '../core/i18n/i18n';
 import { Messages } from '../core/messages';
 
 const SIGNS = 'g.note, g.rest, g.mRest';
@@ -92,6 +93,7 @@ export class ScoreView {
   readonly picked = output<Pick>();
 
   private readonly messages = inject(Messages);
+  private readonly t = inject(I18n).t;
   private readonly engraver = inject(Engraver);
   private readonly sheet = viewChild.required<ElementRef<HTMLElement>>('sheet');
   private readonly width = signal(0);
@@ -115,6 +117,10 @@ export class ScoreView {
       if (xml && width > 100) {
         void this.draw(xml, width, zoom);
       }
+    });
+    effect(() => {
+      this.drawn();
+      this.sheet().nativeElement.firstElementChild?.setAttribute('aria-label', this.t().editing.score);
     });
     effect(() => {
       this.drawn();
@@ -145,7 +151,6 @@ export class ScoreView {
       // Analysé comme document à part, jamais comme HTML : aucun script ne peut s'exécuter.
       const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
       parsed.setAttribute('role', 'img');
-      parsed.setAttribute('aria-label', 'Partition');
       this.sheet().nativeElement.replaceChildren(document.adoptNode(parsed));
       this.drawn.update((n) => n + 1);
     } catch (error) {

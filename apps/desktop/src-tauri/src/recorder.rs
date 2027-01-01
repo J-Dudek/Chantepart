@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chantepart_core::audio::{self, MAX_MINUTES};
 use chantepart_core::project::write_atomic;
+use chantepart_core::{Lang, Text, text};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use serde::Serialize;
@@ -40,7 +41,7 @@ struct Tape {
 
 impl Recorder {
     /// Ouvre le micro par défaut. Rend la main une fois l'enregistrement commencé.
-    pub fn start(report: impl Fn(Level) + Send + 'static) -> Result<Self, String> {
+    pub fn start(report: impl Fn(Level) + Send + 'static) -> Result<Self, Text> {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready, answer) = channel();
         let halted = stop.clone();
@@ -81,30 +82,43 @@ impl Recorder {
         Ok(Self { stop, thread })
     }
 
-    pub fn finish(self) -> Result<Take, String> {
+    pub fn finish(self) -> Result<Take, Text> {
         self.stop.store(true, Ordering::Relaxed);
-        self.thread
-            .join()
-            .map_err(|_| "L'enregistrement s'est interrompu.".to_owned())
+        self.thread.join().map_err(|_| {
+            text!(
+                "L'enregistrement s'est interrompu.",
+                "The recording was interrupted."
+            )
+        })
     }
 }
 
 impl Take {
     /// Écrit la prise dans `dir` sous un nom encore libre.
-    pub fn save(&self, dir: &Path) -> Result<PathBuf, String> {
+    pub fn save(&self, dir: &Path, lang: Lang) -> Result<PathBuf, Text> {
         if self.samples.len() < self.rate as usize {
-            return Err("L'enregistrement est trop court.".into());
+            return Err(text!(
+                "L'enregistrement est trop court.",
+                "The recording is too short."
+            ));
         }
         if self.samples.iter().all(|s| s.abs() < 1e-3) {
-            return Err("Le micro n'a rien capté. Vérifiez qu'il est branché et autorisé.".into());
+            return Err(text!(
+                "Le micro n'a rien capté. Vérifiez qu'il est branché et autorisé.",
+                "The microphone picked up nothing. Check that it is plugged in and allowed."
+            ));
         }
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir).map_err(Text::raw)?;
+        let name = match lang {
+            Lang::Fr => "Enregistrement",
+            Lang::En => "Recording",
+        };
         let path = (1..)
-            .map(|n| dir.join(format!("Enregistrement {n}.wav")))
+            .map(|n| dir.join(format!("{name} {n}.wav")))
             .find(|p| !p.exists())
             .unwrap_or_default();
         let data = audio::wav(self.rate, 1, &self.samples);
-        write_atomic(&path, &data).map_err(|e| e.to_string())?;
+        write_atomic(&path, &data).map_err(|e| e.text())?;
         Ok(path)
     }
 }
@@ -114,17 +128,27 @@ fn longest(rate: u32) -> usize {
     rate as usize * (60 * MAX_MINUTES as usize - 1)
 }
 
-fn wait(answer: &Receiver<Result<(), String>>) -> Result<(), String> {
+fn wait(answer: &Receiver<Result<(), Text>>) -> Result<(), Text> {
     answer
         .recv_timeout(Duration::from_secs(10))
-        .unwrap_or_else(|_| Err("Le micro ne répond pas.".into()))
+        .unwrap_or_else(|_| {
+            Err(text!(
+                "Le micro ne répond pas.",
+                "The microphone is not responding."
+            ))
+        })
 }
 
-fn open(tape: &Arc<Mutex<Tape>>) -> Result<(cpal::Stream, u32), String> {
-    let refused = |e: cpal::Error| format!("Le micro n'a pas pu être ouvert : {e}");
+fn open(tape: &Arc<Mutex<Tape>>) -> Result<(cpal::Stream, u32), Text> {
+    let refused = |e: cpal::Error| {
+        text!(
+            "Le micro n'a pas pu être ouvert : {e}",
+            "The microphone could not be opened: {e}"
+        )
+    };
     let device = cpal::default_host()
         .default_input_device()
-        .ok_or("Aucun micro n'a été trouvé.")?;
+        .ok_or_else(|| text!("Aucun micro n'a été trouvé.", "No microphone was found."))?;
     let config = device.default_input_config().map_err(refused)?;
     let rate = config.sample_rate();
     let stream = match config.sample_format() {
@@ -133,7 +157,12 @@ fn open(tape: &Arc<Mutex<Tape>>) -> Result<(cpal::Stream, u32), String> {
         SampleFormat::U16 => listen::<u16>(&device, config.into(), tape),
         SampleFormat::I32 => listen::<i32>(&device, config.into(), tape),
         SampleFormat::U8 => listen::<u8>(&device, config.into(), tape),
-        other => return Err(format!("Le micro utilise un format inconnu ({other}).")),
+        other => {
+            return Err(text!(
+                "Le micro utilise un format inconnu ({other}).",
+                "The microphone uses an unknown format ({other})."
+            ));
+        }
     }
     .map_err(refused)?;
     stream.play().map_err(refused)?;
@@ -187,10 +216,10 @@ mod tests {
             samples: vec![value; 8000 * seconds],
             rate: 8000,
         };
-        assert!(take(0, 0.5).save(dir.path()).is_err());
-        assert!(take(2, 0.0).save(dir.path()).is_err());
-        let first = take(2, 0.5).save(dir.path()).unwrap();
-        let second = take(2, 0.5).save(dir.path()).unwrap();
+        assert!(take(0, 0.5).save(dir.path(), Lang::Fr).is_err());
+        assert!(take(2, 0.0).save(dir.path(), Lang::Fr).is_err());
+        let first = take(2, 0.5).save(dir.path(), Lang::Fr).unwrap();
+        let second = take(2, 0.5).save(dir.path(), Lang::Fr).unwrap();
         assert!(
             first.ends_with("Enregistrement 1.wav") && second.ends_with("Enregistrement 2.wav")
         );

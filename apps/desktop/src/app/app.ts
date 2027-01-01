@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, viewChild } from '@angular/core';
+import { I18n } from './core/i18n/i18n';
+import { Messages } from './core/messages';
 import { Store } from './core/store';
 import { Editor } from './features/editor';
 import { Home } from './features/home';
@@ -13,7 +15,9 @@ import { Working } from './features/working';
   template: `
     @switch (store.phase()) {
       @case ('loading') {
-        <main class="centre"><p class="j6n-muted">Chargement…</p></main>
+        <main class="centre">
+          <p class="j6n-muted">{{ t().loading }}</p>
+        </main>
       }
       @case ('setup') {
         <app-setup />
@@ -34,14 +38,14 @@ import { Working } from './features/working';
 
     <div class="messages">
       <div role="alert">
-        @if (store.error(); as text) {
+        @if (messages.error(); as text) {
           <div class="j6n-alert j6n-alert--danger">
             <p class="j6n-alert__body">{{ text }}</p>
             <button
               type="button"
               class="j6n-close j6n-alert__close"
-              aria-label="Fermer"
-              (click)="store.error.set('')"
+              [attr.aria-label]="t().close"
+              (click)="messages.calm()"
             >
               ×
             </button>
@@ -49,14 +53,14 @@ import { Working } from './features/working';
         }
       </div>
       <div role="status">
-        @if (store.info(); as text) {
+        @if (messages.info(); as text) {
           <div class="j6n-alert j6n-alert--success">
             <p class="j6n-alert__body">{{ text }}</p>
             <button
               type="button"
               class="j6n-close j6n-alert__close"
-              aria-label="Fermer"
-              (click)="store.info.set('')"
+              [attr.aria-label]="t().close"
+              (click)="messages.hush()"
             >
               ×
             </button>
@@ -66,7 +70,9 @@ import { Working } from './features/working';
     </div>
 
     @if (store.dragging()) {
-      <div class="drop" aria-hidden="true"><p>Déposez un morceau ou une partition</p></div>
+      <div class="drop" aria-hidden="true">
+        <p>{{ t().drop }}</p>
+      </div>
     }
 
     <dialog #dialog class="j6n-modal" aria-labelledby="question" (cancel)="store.answer(false)">
@@ -79,7 +85,7 @@ import { Working } from './features/working';
         </div>
         <div class="j6n-modal__footer">
           <button type="button" class="j6n-btn j6n-btn--secondary" (click)="store.answer(false)">
-            Annuler
+            {{ t().cancel }}
           </button>
           <button type="button" class="j6n-btn" (click)="store.answer(true)">{{ question.accept }}</button>
         </div>
@@ -125,6 +131,8 @@ import { Working } from './features/working';
 })
 export class App {
   protected readonly store = inject(Store);
+  protected readonly messages = inject(Messages);
+  protected readonly t = inject(I18n).t;
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   constructor() {
@@ -139,8 +147,8 @@ export class App {
     });
     // Les confirmations s'effacent seules, pas les erreurs.
     effect((onCleanup) => {
-      if (this.store.info()) {
-        const timer = setTimeout(() => this.store.info.set(''), 5000);
+      if (this.messages.info()) {
+        const timer = setTimeout(() => this.messages.hush(), 5000);
         onCleanup(() => clearTimeout(timer));
       }
     });

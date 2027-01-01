@@ -7,6 +7,7 @@ import {
   Engraving,
   ExportFormat,
   Issue,
+  Lang,
   MicLevel,
   ModelInfo,
   Note,
@@ -31,7 +32,12 @@ import {
 @Injectable({ providedIn: 'root' })
 export class Backend {
   bootstrap(): Promise<Bootstrap> {
-    return invoke('bootstrap');
+    return invoke('bootstrap', { locale: navigator.language });
+  }
+
+  /** Langue des fenêtres de fichiers, des partitions et des prochains lancements. */
+  setLanguage(lang: Lang): Promise<void> {
+    return invoke('set_language', { lang });
   }
 
   installModels(): Promise<ModelInfo[]> {

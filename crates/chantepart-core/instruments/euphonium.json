@@ -1,8 +1,8 @@
 {
   "id": "euphonium",
-  "name": "Euphonium (clé de fa)",
-  "family": "Cuivres",
-  "aliases": ["euphonium", "euph"],
+  "name": { "fr": "Euphonium (clé de fa)", "en": "Euphonium (bass clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["euphonium", "euph", "euphonium cle de fa", "euphonium bass clef"],
   "transposition": 0,
   "clef": "F4",
   "levels": {

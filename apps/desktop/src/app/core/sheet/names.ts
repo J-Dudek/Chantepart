@@ -1,42 +1,6 @@
-import { Accidental, NoteType, Step } from './note-edits';
+import type { Words } from '../i18n/fr';
 import { NoteFacts } from './draft';
-
-/** Noms des notes en français. */
-const STEP_NAMES: Record<Step, string> = {
-  C: 'do',
-  D: 'ré',
-  E: 'mi',
-  F: 'fa',
-  G: 'sol',
-  A: 'la',
-  B: 'si',
-};
-
-/** Noms des figures de note. */
-export const FIGURE_NAMES: Record<NoteType, string> = {
-  whole: 'ronde',
-  half: 'blanche',
-  quarter: 'noire',
-  eighth: 'croche',
-  '16th': 'double croche',
-  '32nd': 'triple croche',
-};
-
-/** Noms des silences de même durée, et leur genre (pour l'accord de « pointé »). */
-const REST_NAMES: Record<NoteType, [string, 'f' | 'm']> = {
-  whole: ['pause', 'f'],
-  half: ['demi-pause', 'f'],
-  quarter: ['soupir', 'm'],
-  eighth: ['demi-soupir', 'm'],
-  '16th': ['quart de soupir', 'm'],
-  '32nd': ['huitième de soupir', 'm'],
-};
-
-export const ACCIDENTAL_NAMES: Record<Accidental, string> = {
-  sharp: 'dièse',
-  flat: 'bémol',
-  natural: 'bécarre',
-};
+import { Accidental } from './note-edits';
 
 export const ACCIDENTAL_SIGNS: Record<Accidental, string> = {
   sharp: '♯',
@@ -44,47 +8,15 @@ export const ACCIDENTAL_SIGNS: Record<Accidental, string> = {
   natural: '♮',
 };
 
-/**
- * Hauteur à la française : octaves comptées depuis le do du milieu du piano, « do 3 » (« do 4 »
- * en notation anglo-saxonne). Altération dite, écrite ou venue de l'armure.
- */
-export function pitchName(step: Step, octave: number, alter: number): string {
-  const altered = alter === 1 ? ' dièse' : alter === -1 ? ' bémol' : '';
-  return `${STEP_NAMES[step]}${altered} ${octave - 1}`;
-}
+/** Armures, des bémols aux dièses. */
+export const KEYS: readonly number[] = Array.from({ length: 15 }, (_, i) => i - 7);
 
 /** « noire pointée · fa dièse 4 », « demi-pause », « croche · la 3 (accord de 2 notes) ». */
-export function noteName(note: NoteFacts): string {
+export function noteName(note: NoteFacts, { music }: Words): string {
   if (!note.pitch) {
-    const [name, gender] = note.type ? REST_NAMES[note.type] : REST_NAMES.whole;
-    return `${name}${dotted(note.dots, gender)}`;
+    return music.rest(note.type ?? 'whole', note.dots);
   }
-  const figure = note.type ? FIGURE_NAMES[note.type] : 'note';
-  const chord = note.chord > 1 ? ` (accord de ${note.chord} notes)` : '';
-  const { step, octave, alter } = note.pitch;
-  return `${figure}${dotted(note.dots, 'f')} · ${pitchName(step, octave, alter)}${chord}`;
+  const figure = note.type ? music.figure(note.type, note.dots) : music.note;
+  const chord = note.chord > 1 ? ` (${music.chord(note.chord)})` : '';
+  return `${figure} · ${music.pitch(note.pitch)}${chord}`;
 }
-
-function dotted(dots: number, gender: 'f' | 'm'): string {
-  if (dots === 0) {
-    return '';
-  }
-  const word = gender === 'f' ? 'pointée' : 'pointé';
-  return dots > 1 ? ` doublement ${word}` : ` ${word}`;
-}
-
-/** « 3,5 noires », « 1 noire ». */
-export function quarters(count: number): string {
-  return `${count.toLocaleString('fr', { maximumFractionDigits: 2 })} noire${count >= 2 ? 's' : ''}`;
-}
-
-const signs = (fifths: number): string => {
-  const count = Math.abs(fifths);
-  return `${count} ${fifths > 0 ? 'dièse' : 'bémol'}${count > 1 ? 's' : ''}`;
-};
-
-/** Armures, des bémols aux dièses. */
-export const KEYS: readonly { fifths: number; name: string }[] = Array.from({ length: 15 }, (_, i) => ({
-  fifths: i - 7,
-  name: i === 7 ? 'sans altération' : signs(i - 7),
-}));

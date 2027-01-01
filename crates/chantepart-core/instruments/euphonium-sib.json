@@ -1,7 +1,7 @@
 {
   "id": "euphonium-sib",
-  "name": "Euphonium si♭ (clé de sol)",
-  "family": "Cuivres",
+  "name": { "fr": "Euphonium si♭ (clé de sol)", "en": "B♭ euphonium (treble clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["baryton", "baritone", "saxhorn baryton", "saxhorn basse", "basse sib", "saxhorn", "euphonium", "bar"],
   "transposition": 14,
   "clef": "G2",

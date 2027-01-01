@@ -1,29 +1,28 @@
-import { BEAT, Note, Score, barTicks } from './model';
 import { DURATIONS } from './edit';
+import { pitchOf } from './i18n/music';
+import type { Words } from './i18n/fr';
+import { BEAT, Note, Score, barTicks } from './model';
 
-const SHARPS = ['do', 'do♯', 'ré', 'ré♯', 'mi', 'fa', 'fa♯', 'sol', 'sol♯', 'la', 'la♯', 'si'];
-const FLATS = ['do', 'ré♭', 'ré', 'mi♭', 'mi', 'fa', 'sol♭', 'sol', 'la♭', 'la', 'si♭', 'si'];
+/** Note d'un numéro MIDI : « sol♯ 3 » en français (la 440 = la 3), « G♯4 » en anglais. */
+export const pitchName = (pitch: number, fifths: number, { music }: Words): string =>
+  music.shortPitch(pitchOf(pitch, fifths));
 
-/** « sol♯ 3 », avec la numérotation française des octaves (la 440 = la 3). */
-export function pitchName(pitch: number, fifths: number): string {
-  const names = fifths < 0 ? FLATS : SHARPS;
-  return `${names[((pitch % 12) + 12) % 12]} ${Math.floor(pitch / 12) - 2}`;
+/** Nom d'une durée, en figure ou en nombre de noires. */
+export function lengthName(ticks: number, { music }: Words): string {
+  const known = DURATIONS.find((d) => d.ticks === ticks);
+  return known ? music.figure(known.type, known.dots) : music.quarters(ticks / BEAT);
 }
 
 /** Décrit la sélection : une note en détail, plusieurs en résumé. */
-export function describe(notes: readonly Note[], score: Score): string {
+export function describe(notes: readonly Note[], score: Score, words: Words): string {
   const [first, last] = [notes[0], notes.at(-1)];
   if (!first || !last) {
     return '';
   }
   const bar = (note: Note) => Math.floor(note.start / barTicks(score)) + 1;
   if (notes.length > 1) {
-    const [a, b] = [bar(first), bar(last)];
-    return `${notes.length} notes, ${a === b ? `mesure ${a}` : `mesures ${a} à ${b}`}`;
+    return words.song.several(notes.length, bar(first), bar(last));
   }
-  const length =
-    DURATIONS.find((d) => d.ticks === first.duration)?.name.toLowerCase() ??
-    `${(first.duration / BEAT).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} noires`;
-  const sound = first.spoken ? 'parlé' : pitchName(first.pitch, score.key.fifths);
-  return `${sound}, ${length}, mesure ${bar(first)}`;
+  const sound = first.spoken ? words.song.spokenNote : pitchName(first.pitch, score.key.fifths, words);
+  return words.song.one(sound, lengthName(first.duration, words), bar(first));
 }

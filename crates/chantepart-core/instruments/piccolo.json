@@ -1,7 +1,7 @@
 {
   "id": "piccolo",
-  "name": "Piccolo",
-  "family": "Flûtes",
+  "name": { "fr": "Piccolo", "en": "Piccolo" },
+  "family": { "fr": "Flûtes", "en": "Flutes" },
   "aliases": ["piccolo", "petite flute", "picc", "flautino"],
   "transposition": -12,
   "clef": "G2",

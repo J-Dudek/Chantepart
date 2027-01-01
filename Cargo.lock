@@ -608,7 +608,6 @@ dependencies = [
  "symphonia",
  "tar",
  "tempfile",
- "thiserror 2.0.30",
  "ureq",
  "zip",
 ]

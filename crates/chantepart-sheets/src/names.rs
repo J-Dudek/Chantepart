@@ -490,6 +490,20 @@ mod tests {
     }
 
     #[test]
+    fn reconnait_ses_propres_noms_dans_chaque_langue() {
+        for own in instrument::all() {
+            for label in [&own.name.fr, &own.name.en] {
+                // En fanfare, « Alto » seul est un saxophone.
+                if label == "Alto" {
+                    continue;
+                }
+                let found = find_instrument(label).map(|i| i.id.as_str());
+                assert_eq!(found, Some(own.id.as_str()), "{label}");
+            }
+        }
+    }
+
+    #[test]
     fn lit_les_pupitres() {
         for (label, number) in [
             ("2e Trompette", Some(2)),

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use chantepart_core::patch::Patch;
 use chantepart_core::project::{Project, write_atomic};
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, Text, text};
 use chantepart_sheets::sheet::{Part, Sheet};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -83,7 +83,7 @@ impl Recovery {
 
     fn write(&self, name: &str, value: &impl Serialize) -> Result<()> {
         std::fs::create_dir_all(&self.folder).map_err(|e| Error::file(&self.folder, e))?;
-        let data = serde_json::to_vec(value).map_err(|e| Error::Project(e.to_string()))?;
+        let data = serde_json::to_vec(value).map_err(|e| Error::Project(Text::raw(e)))?;
         write_atomic(&self.folder.join(name), &data)
     }
 
@@ -111,8 +111,9 @@ impl Recovery {
 
     pub fn load(&self) -> Result<Work> {
         if let Some(parts) = self.parts() {
-            let sheet = Sheet::load(&self.source(PAGES, &parts.project))?
-                .ok_or_else(|| Error::Project("ce n'est pas une partition".into()))?;
+            let sheet = Sheet::load(&self.source(PAGES, &parts.project))?.ok_or_else(|| {
+                Error::Project(text!("ce n'est pas une partition", "it is not a score"))
+            })?;
             let mut score = ScoreSession {
                 sheet,
                 path: None,
@@ -121,9 +122,9 @@ impl Recovery {
             parts.apply(&mut score);
             return Ok(Work::Score(score));
         }
-        let draft = self
-            .draft()
-            .ok_or_else(|| Error::Invalid("il n'y a rien à reprendre".into()))?;
+        let draft = self.draft().ok_or_else(|| {
+            Error::Invalid(text!("il n'y a rien à reprendre", "nothing to resume"))
+        })?;
         let (project, audio) = Project::load(&self.source(SONG, &draft.project))?;
         let mut session = Session {
             project,

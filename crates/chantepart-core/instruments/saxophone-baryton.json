@@ -1,7 +1,7 @@
 {
   "id": "saxophone-baryton",
-  "name": "Saxophone baryton",
-  "family": "Saxophones",
+  "name": { "fr": "Saxophone baryton", "en": "Baritone saxophone" },
+  "family": { "fr": "Saxophones", "en": "Saxophones" },
   "aliases": ["saxophone baryton", "sax baryton", "saxo baryton", "baritone sax", "baritone saxophone", "sax bar"],
   "transposition": 21,
   "clef": "G2",

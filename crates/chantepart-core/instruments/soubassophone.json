@@ -1,7 +1,7 @@
 {
   "id": "soubassophone",
-  "name": "Soubassophone (clé de fa)",
-  "family": "Cuivres",
+  "name": { "fr": "Soubassophone (clé de fa)", "en": "Sousaphone (bass clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["soubassophone", "sousaphone", "sousa"],
   "transposition": 0,
   "clef": "F4",

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::transcription::RawNote;
+use crate::{Text, text};
 
 /// Tonalité, décrite par son armure : −7 (sept bémols) à +7 (sept dièses).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,20 +44,22 @@ impl Key {
         (if self.minor { major - 3 } else { major }).rem_euclid(12)
     }
 
-    /// Nom français : « sol majeur », « si♭ mineur »…
-    pub fn name(self) -> String {
+    /// « sol majeur », « si♭ mineur »… ou « G major », « B♭ minor »…
+    pub fn name(self) -> Text {
         let position = i32::from(self.fifths) + if self.minor { 3 } else { 0 };
         let (step, alter) = line_of_fifths(position);
-        let name = ["do", "ré", "mi", "fa", "sol", "la", "si"][step];
         let sign = match alter {
             0 => "",
             1.. => "♯",
             _ => "♭",
         };
-        format!(
-            "{name}{sign} {}",
-            if self.minor { "mineur" } else { "majeur" }
-        )
+        let fr = ["do", "ré", "mi", "fa", "sol", "la", "si"][step];
+        let en = ["C", "D", "E", "F", "G", "A", "B"][step];
+        if self.minor {
+            text!("{fr}{sign} mineur", "{en}{sign} minor")
+        } else {
+            text!("{fr}{sign} majeur", "{en}{sign} major")
+        }
     }
 
     /// Orthographe d'une hauteur MIDI dans cette tonalité.
@@ -193,9 +196,12 @@ mod tests {
         // Au clair de la lune, en do.
         let clair = [60., 60., 60., 62., 64., 62., 60., 64., 62., 62., 60.];
         let key = detect(&melody(&clair), &[0.0; 12], 0.0);
-        assert_eq!(key.name(), "do majeur");
+        assert_eq!(key.name(), text!("do majeur", "C major"));
         let minor = [57., 60., 64., 60., 57., 56., 57., 59., 60., 59., 57.];
-        assert_eq!(detect(&melody(&minor), &[0.0; 12], 0.0).name(), "la mineur");
+        assert_eq!(
+            detect(&melody(&minor), &[0.0; 12], 0.0).name().fr,
+            "la mineur"
+        );
     }
 
     #[test]
@@ -206,7 +212,7 @@ mod tests {
         assert!(
             key.minor && (-5..=-4).contains(&key.fifths),
             "{}",
-            key.name()
+            key.name().fr
         );
     }
 
@@ -223,7 +229,7 @@ mod tests {
             fifths: 0,
             minor: true,
         };
-        assert_eq!(am.transpose(2).name(), "si mineur");
+        assert_eq!(am.transpose(2).name().fr, "si mineur");
         for semitones in -24..24 {
             assert!(am.transpose(semitones).fifths.abs() <= 6);
         }

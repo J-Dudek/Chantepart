@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 const SOURCES: &[&str] = &[
     include_str!("../instruments/clarinette-sib.json"),
@@ -48,12 +48,13 @@ pub enum Level {
 impl Level {
     pub const ALL: [Self; 3] = [Self::Beginner, Self::Intermediate, Self::Expert];
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Beginner => "Débutant",
-            Self::Intermediate => "Intermédiaire",
-            Self::Expert => "Expert",
-        }
+    pub fn name(self) -> Text<&'static str> {
+        let (fr, en) = match self {
+            Self::Beginner => ("Débutant", "Beginner"),
+            Self::Intermediate => ("Intermédiaire", "Intermediate"),
+            Self::Expert => ("Expert", "Expert"),
+        };
+        Text { fr, en }
     }
 }
 
@@ -88,8 +89,8 @@ pub struct Levels {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Instrument {
     pub id: String,
-    pub name: String,
-    pub family: String,
+    pub name: Text,
+    pub family: Text,
     /// Noms sous lesquels on le trouve imprimé sur une partition, en minuscules et sans accents.
     #[serde(default, skip_serializing)]
     pub aliases: Vec<String>,
@@ -138,10 +139,12 @@ pub fn all() -> &'static [Instrument] {
 }
 
 pub fn find(id: &str) -> Result<&'static Instrument> {
-    all()
-        .iter()
-        .find(|i| i.id == id)
-        .ok_or_else(|| Error::Invalid(format!("instrument inconnu « {id} »")))
+    all().iter().find(|i| i.id == id).ok_or_else(|| {
+        Error::Invalid(text!(
+            "instrument inconnu « {id} »",
+            "unknown instrument “{id}”"
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -153,6 +156,9 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for i in all() {
             assert!(ids.insert(&i.id), "doublon {}", i.id);
+            for text in [&i.name, &i.family] {
+                assert!(!text.fr.is_empty() && !text.en.is_empty(), "{}", i.id);
+            }
             for level in Level::ALL {
                 let p = i.level(level);
                 let [low, high] = p.range;

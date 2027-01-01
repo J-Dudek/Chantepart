@@ -19,6 +19,7 @@ mod dsp;
 pub mod error;
 pub mod instrument;
 pub mod key;
+pub mod lang;
 pub mod lead;
 pub mod lyrics;
 pub mod midi;
@@ -39,4 +40,5 @@ pub mod spoken;
 pub mod transcription;
 
 pub use error::{Error, Result};
+pub use lang::{Lang, Text};
 pub use runtime::init as init_runtime;

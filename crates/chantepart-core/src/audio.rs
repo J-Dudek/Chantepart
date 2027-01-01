@@ -12,7 +12,7 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataOptions, StandardTag};
 
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 /// Fréquence de travail de tous les modèles.
 pub const SAMPLE_RATE: u32 = 44_100;
@@ -58,7 +58,7 @@ pub fn decode(path: &Path) -> Result<Audio> {
 }
 
 pub(crate) fn decode_from(source: Box<dyn MediaSource>, extension: Option<&str>) -> Result<Audio> {
-    let bad = |e: &dyn std::fmt::Display| Error::Audio(e.to_string());
+    let bad = |e: &dyn std::fmt::Display| Error::Audio(Text::raw(e));
     let stream = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = extension {
@@ -86,13 +86,13 @@ pub(crate) fn decode_from(source: Box<dyn MediaSource>, extension: Option<&str>)
 
     let track = format
         .default_track(TrackType::Audio)
-        .ok_or_else(|| Error::Audio("aucune piste audio".into()))?;
+        .ok_or_else(|| Error::Audio(text!("aucune piste audio", "no audio track")))?;
     let track_id = track.id;
     let params = track
         .codec_params
         .as_ref()
         .and_then(|p| p.audio())
-        .ok_or_else(|| Error::Audio("codec inconnu".into()))?;
+        .ok_or_else(|| Error::Audio(text!("codec inconnu", "unknown codec")))?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(|e| bad(&e))?;
@@ -119,10 +119,16 @@ pub(crate) fn decode_from(source: Box<dyn MediaSource>, extension: Option<&str>)
         if rate == 0 {
             rate = buffer.spec().rate();
             if !RATES.contains(&rate) {
-                return Err(Error::Audio(format!("fréquence de {rate} Hz")));
+                return Err(Error::Audio(text!(
+                    "fréquence de {rate} Hz",
+                    "sample rate of {rate} Hz"
+                )));
             }
         } else if rate != buffer.spec().rate() {
-            return Err(Error::Audio("fréquence d'échantillonnage variable".into()));
+            return Err(Error::Audio(text!(
+                "fréquence d'échantillonnage variable",
+                "changing sample rate"
+            )));
         }
         buffer.copy_to_vecs_planar(&mut planes);
         let Some(first) = planes.first() else {
@@ -169,7 +175,7 @@ pub fn resample(planes: Vec<Vec<f32>>, from: u32, to: u32) -> Result<Vec<Vec<f32
     if from == to {
         return Ok(planes);
     }
-    let bad = |e: &dyn std::fmt::Display| Error::Audio(e.to_string());
+    let bad = |e: &dyn std::fmt::Display| Error::Audio(Text::raw(e));
     let (channels, frames) = (planes.len(), planes.first().map_or(0, Vec::len));
     let mut resampler =
         Fft::<f32>::new(from as usize, to as usize, 4096, channels, FixedSync::Both)

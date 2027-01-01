@@ -1,7 +1,7 @@
 //! Réécrit une partie pour un autre instrument : notes, altérations, armures, accords et clés.
 
 use chantepart_core::instrument::{Clef, Instrument};
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, text};
 
 use crate::xml::Element;
 
@@ -53,7 +53,7 @@ pub fn between(
     octaves: i32,
 ) -> Result<()> {
     if !(-3..=3).contains(&octaves) {
-        return Err(Error::Invalid("décalage d'octave".into()));
+        return Err(Error::Invalid(text!("décalage d'octave", "octave shift")));
     }
     let shift = to.transposition - from.transposition + 12 * octaves;
     transpose(score, Interval::of(shift));

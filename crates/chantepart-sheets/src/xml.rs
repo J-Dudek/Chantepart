@@ -5,7 +5,7 @@
 
 use std::io::{Cursor, Read};
 
-use chantepart_core::{Error, Result};
+use chantepart_core::{Error, Result, Text, text};
 
 /// Taille d'un document décompressé. Une partie en fait moins d'un million d'octets.
 const MAX_BYTES: u64 = 60 * 1024 * 1024;
@@ -223,10 +223,21 @@ fn escape(out: &mut String, text: &str) {
     }
 }
 
-fn unreadable(e: impl std::fmt::Display) -> Error {
-    Error::Sheet(format!(
-        "Ce fichier MusicXML est illisible ({e}). Exportez-le depuis MuseScore au format MusicXML."
-    ))
+/// Refus d'un fichier. `detail` vient d'une bibliothèque.
+fn unreadable(detail: impl std::fmt::Display) -> Error {
+    refused(Text::raw(detail))
+}
+
+fn refused(Text { fr, en }: Text) -> Error {
+    Error::Sheet(Text {
+        fr: format!(
+            "Ce fichier MusicXML est illisible ({fr}). Exportez-le depuis MuseScore au format \
+             MusicXML."
+        ),
+        en: format!(
+            "This MusicXML file cannot be read ({en}). Export it from MuseScore in MusicXML format."
+        ),
+    })
 }
 
 /// Lit un document MusicXML, en clair ou compressé (`.mxl`).
@@ -253,11 +264,16 @@ pub fn parse(text: &str) -> Result<Element> {
     let root = document.root_element();
     match root.tag_name().name() {
         "score-partwise" => convert(root, 0),
-        "score-timewise" => Err(Error::Sheet(
-            "Ce fichier MusicXML est rangé par mesure (score-timewise). Ouvrez-le dans MuseScore, puis exportez-le de nouveau."
-                .into(),
-        )),
-        _ => Err(unreadable("ce n'est pas une partition")),
+        "score-timewise" => Err(Error::Sheet(text!(
+            "Ce fichier MusicXML est rangé par mesure (score-timewise). Ouvrez-le dans MuseScore, \
+             puis exportez-le de nouveau.",
+            "This MusicXML file is ordered by measure (score-timewise). Open it in MuseScore, then \
+             export it again."
+        ))),
+        _ => Err(refused(text!(
+            "ce n'est pas une partition",
+            "it is not a score"
+        ))),
     }
 }
 
@@ -278,7 +294,10 @@ fn bounded(name: &str, text: &str) -> Option<String> {
 
 fn convert(node: roxmltree::Node, depth: usize) -> Result<Element> {
     if depth > MAX_DEPTH {
-        return Err(unreadable("trop d'éléments imbriqués"));
+        return Err(refused(text!(
+            "trop d'éléments imbriqués",
+            "too many nested elements"
+        )));
     }
     // Les blancs de mise en forme, entre deux éléments, ne servent à rien.
     let has_elements = node.children().any(|c| c.is_element());
@@ -350,7 +369,7 @@ fn open_mxl(data: &[u8]) -> Result<Vec<u8>> {
                     !n.starts_with("META-INF/") && (n.ends_with(".xml") || n.ends_with(".musicxml"))
                 })
         })
-        .ok_or_else(|| unreadable("archive sans partition"))?;
+        .ok_or_else(|| refused(text!("archive sans partition", "no score in the archive")))?;
     contents(archive.by_index(index).map_err(unreadable)?)
 }
 
@@ -362,9 +381,10 @@ fn contents(member: impl Read) -> Result<Vec<u8>> {
         .read_to_end(&mut out)
         .map_err(unreadable)?;
     if out.len() as u64 > MAX_BYTES {
-        return Err(Error::Sheet(
-            "Ce fichier MusicXML est trop volumineux.".into(),
-        ));
+        return Err(Error::Sheet(text!(
+            "Ce fichier MusicXML est trop volumineux.",
+            "This MusicXML file is too large."
+        )));
     }
     Ok(out)
 }

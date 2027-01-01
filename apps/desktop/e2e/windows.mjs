@@ -82,6 +82,11 @@ async function scenario() {
   const browser = await connect();
   const page = browser.contexts()[0].pages()[0];
   try {
+    // L'application suit la langue de Windows ; la suite de l'essai la veut en français.
+    const language = page.getByRole('combobox', { name: /^(Langue|Language)$/ });
+    await language.waitFor({ timeout: 30_000 });
+    console.log(`Langue au lancement : ${await page.locator('html').getAttribute('lang')}.`);
+    await language.selectOption('fr');
     await (/\.(wav|mp3)$/i.test(file) ? song(page) : score(page));
   } finally {
     await page.screenshot({ path: screenshot }).catch(() => undefined);

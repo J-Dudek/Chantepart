@@ -15,7 +15,7 @@ use chantepart_core::{Error, Result};
 const MAX_TOTAL: u64 = 600 * 1024 * 1024;
 
 fn bad(e: impl std::fmt::Display) -> Error {
-    Error::Checksum(format!("Audiveris : {e}"))
+    Error::Checksum(format!("Audiveris ({e})"))
 }
 
 /// Copie dans `target` les dossiers `app` et `runtime` du paquet.
@@ -35,7 +35,7 @@ pub fn unpack(package: &Path, target: &Path) -> Result<()> {
         open_msi(file, &mut place)?;
     }
     if place.files == 0 {
-        return Err(bad("paquet vide"));
+        return Err(bad("app, runtime"));
     }
     Ok(())
 }
@@ -61,7 +61,7 @@ impl Place<'_> {
         let size = std::io::copy(&mut source.take(left + 1), &mut out)
             .map_err(|e| Error::file(&place, e))?;
         if size > left {
-            return Err(bad("paquet trop volumineux"));
+            return Err(bad(format!("> {} MB", MAX_TOTAL >> 20)));
         }
         self.written += size;
         self.files += 1;
@@ -97,7 +97,7 @@ fn open_deb(mut file: File, place: &mut Place) -> Result<()> {
     loop {
         let mut header = [0; HEADER];
         file.read_exact(&mut header)
-            .map_err(|_| bad("données absentes"))?;
+            .map_err(|_| bad("data.tar.zst"))?;
         let field = |range: std::ops::Range<usize>| {
             String::from_utf8_lossy(&header[range]).trim().to_owned()
         };
@@ -143,7 +143,7 @@ fn open_msi(file: File, place: &mut Place) -> Result<()> {
     let stream = package
         .streams()
         .find(|s| s.ends_with(".cab"))
-        .ok_or_else(|| bad("données absentes"))?;
+        .ok_or_else(|| bad(".cab"))?;
     let data = package.read_stream(&stream).map_err(bad)?;
     let mut cabinet = cab::Cabinet::new(data).map_err(bad)?;
     let names: Vec<String> = cabinet

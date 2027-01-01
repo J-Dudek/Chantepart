@@ -13,7 +13,7 @@ use crate::adpcm;
 use crate::analysis::Analysis;
 use crate::arrange::{Arrangement, Options, arrange};
 use crate::patch::{self, Patch};
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 const VERSION: u32 = 2;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -76,13 +76,17 @@ impl Project {
         };
         let mut project: Self = serde_json::from_slice(&text).map_err(unreadable)?;
         if project.version > VERSION {
-            return Err(Error::Project(
-                "il a été créé avec une version plus récente de Chantepart".into(),
-            ));
+            return Err(Error::Project(text!(
+                "il a été créé avec une version plus récente de Chantepart",
+                "it was created with a newer version of Chantepart"
+            )));
         }
         project.analysis.check()?;
         if project.patches.len() > 100_000 || !project.patches.iter().all(Patch::sane) {
-            return Err(Error::Project("les corrections sont incohérentes".into()));
+            return Err(Error::Project(text!(
+                "les corrections sont incohérentes",
+                "its corrections do not make sense"
+            )));
         }
         project.migrate();
         Ok((project, sounds))
@@ -134,7 +138,7 @@ impl Project {
 }
 
 fn unreadable(e: impl std::fmt::Display) -> Error {
-    Error::Project(e.to_string())
+    Error::Project(Text::raw(e))
 }
 
 fn entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
@@ -148,7 +152,10 @@ fn read(source: impl Read) -> Result<Vec<u8>> {
         .read_to_end(&mut data)
         .map_err(unreadable)?;
     if data.len() as u64 > MAX_BYTES {
-        return Err(Error::Project("fichier trop volumineux".into()));
+        return Err(Error::Project(text!(
+            "fichier trop volumineux",
+            "file too large"
+        )));
     }
     Ok(data)
 }

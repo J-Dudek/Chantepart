@@ -6,7 +6,7 @@ use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, T
 use crate::arrange::Arrangement;
 use crate::instrument;
 use crate::notation::{BEAT, normalise_as};
-use crate::{Error, Result};
+use crate::{Error, Result, Text};
 
 const TICKS: u32 = 480;
 
@@ -112,7 +112,7 @@ fn write(mut track: Vec<TrackEvent>) -> Result<Vec<u8>> {
     };
     let mut out = Vec::new();
     smf.write(&mut out)
-        .map_err(|e| Error::Export(e.to_string()))?;
+        .map_err(|e| Error::Export(Text::raw(e)))?;
     Ok(out)
 }
 

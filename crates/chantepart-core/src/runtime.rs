@@ -7,23 +7,27 @@ use ort::session::{
     builder::{GraphOptimizationLevel, SessionBuilder},
 };
 
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
-static STATE: OnceLock<std::result::Result<Environment, String>> = OnceLock::new();
+static STATE: OnceLock<std::result::Result<Environment, Text>> = OnceLock::new();
 
 /// Charge ONNX Runtime depuis `library`. Sans effet après le premier appel réussi.
 pub fn init(library: &Path) -> Result<()> {
     STATE
         .get_or_init(|| {
             if !library.is_file() {
-                return Err(format!("{} est introuvable", library.display()));
+                let library = library.display();
+                return Err(text!(
+                    "{library} est introuvable",
+                    "{library} was not found"
+                ));
             }
             ort::init_from(library)
-                .map_err(|e| e.to_string())?
+                .map_err(Text::raw)?
                 .with_name("chantepart")
                 .with_telemetry(false)
                 .build()
-                .map_err(|e| e.to_string())
+                .map_err(Text::raw)
         })
         .as_ref()
         .map(|_| ())
@@ -41,7 +45,10 @@ pub(crate) fn session_from(model: &[u8]) -> Result<Session> {
 
 fn builder() -> Result<SessionBuilder> {
     let Some(Ok(environment)) = STATE.get() else {
-        return Err(Error::Runtime("moteur non initialisé".into()));
+        return Err(Error::Runtime(text!(
+            "moteur non initialisé",
+            "engine not initialized"
+        )));
     };
     // Tous les cœurs, en en gardant un peu pour l'interface sur les machines qui en ont assez.
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());

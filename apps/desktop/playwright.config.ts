@@ -8,6 +8,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4300',
     viewport: { width: 1240, height: 820 },
+    locale: 'fr-FR',
     trace: 'retain-on-failure',
     launchOptions: { executablePath: process.env['CHROME_PATH'] },
   },

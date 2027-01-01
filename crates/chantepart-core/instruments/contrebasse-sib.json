@@ -1,8 +1,8 @@
 {
   "id": "contrebasse-sib",
-  "name": "Contrebasse si♭ (clé de sol)",
-  "family": "Cuivres",
-  "aliases": ["contrebasse sib", "basse", "contrebasse", "soubassophone"],
+  "name": { "fr": "Contrebasse si♭ (clé de sol)", "en": "B♭ bass (treble clef)" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["contrebasse sib", "bb bass", "basse", "contrebasse", "soubassophone"],
   "transposition": 26,
   "clef": "G2",
   "levels": {

@@ -86,6 +86,12 @@ aside h2 {
   font-size: var(--j6n-text-sm);
 }
 
+aside app-language {
+  flex: none;
+  margin-top: auto;
+  padding-top: var(--j6n-space-4);
+}
+
 fieldset {
   margin: 0;
   padding: 0;
@@ -246,8 +252,9 @@ main {
 footer {
   grid-area: foot;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--j6n-space-4);
+  gap: var(--j6n-space-2) var(--j6n-space-4);
   padding: var(--j6n-space-2) var(--j6n-space-4);
   border-top: 1px solid var(--j6n-border);
   background: var(--j6n-surface);
@@ -269,7 +276,7 @@ footer label {
 }
 
 .current {
-  flex: 1;
+  flex: 1 1 26ch;
   text-align: right;
   color: var(--j6n-text-muted);
 }

@@ -4,6 +4,7 @@ import {
   Engraving,
   ExportFormat,
   Instrument,
+  Lang,
   MicLevel,
   ModelInfo,
   Note,
@@ -20,7 +21,8 @@ import {
 } from './model';
 import { between, twins } from './edit';
 import { Engraver } from './engraver';
-import { Messages, message } from './messages';
+import { I18n } from './i18n/i18n';
+import { Messages } from './messages';
 import { Player } from './player';
 import { Desk } from './sheet/desk';
 
@@ -40,7 +42,6 @@ const DEFAULTS: Settings = {
 const HISTORY = 200;
 /** Délai avant la copie de secours d'un changement, en millisecondes. */
 const REMEMBER = 400;
-const CANCELLED = 'Opération annulée.';
 
 /** État de l'application et enchaînement des écrans. */
 @Injectable({ providedIn: 'root' })
@@ -49,6 +50,7 @@ export class Store {
   private readonly engraver = inject(Engraver);
   private readonly player = inject(Player);
   private readonly messages = inject(Messages);
+  private readonly i18n = inject(I18n);
   private readonly desk = inject(Desk);
 
   readonly phase = signal<Phase>('loading');
@@ -91,11 +93,12 @@ export class Store {
   readonly canUndo = computed(() => this.past().length > 0);
   readonly canRedo = computed(() => this.future().length > 0);
 
-  /** Instruments rangés par famille. */
+  /** Instruments rangés par famille, dans la langue du moment. */
   readonly families = computed(() => {
-    const groups = new Map<string, Instrument[]>();
-    for (const instrument of this.instruments()) {
-      groups.set(instrument.family, [...(groups.get(instrument.family) ?? []), instrument]);
+    const groups = new Map<string, { id: string; name: string }[]>();
+    for (const { id, name, family } of this.instruments()) {
+      const group = this.i18n.say(family);
+      groups.set(group, [...(groups.get(group) ?? []), { id, name: this.i18n.say(name) }]);
     }
     return [...groups].map(([name, instruments]) => ({ name, instruments }));
   });
@@ -149,6 +152,7 @@ export class Store {
   async start(): Promise<void> {
     try {
       const boot = await this.backend.bootstrap();
+      this.i18n.lang.set(boot.lang);
       this.version.set(boot.version);
       this.instruments.set(boot.instruments);
       this.missing.set(boot.missing);
@@ -181,7 +185,19 @@ export class Store {
         }
       }
     } catch (error) {
-      this.error.set(message(error));
+      this.messages.fail(error);
+    }
+  }
+
+  /** Change de langue, pour cette fois et les suivantes. */
+  async speak(lang: Lang): Promise<void> {
+    this.i18n.lang.set(lang);
+    try {
+      await this.backend.setLanguage(lang);
+      // L'en-tête de la partition nomme l'instrument et le niveau.
+      await this.draw();
+    } catch (error) {
+      this.messages.fail(error);
     }
   }
 
@@ -243,7 +259,7 @@ export class Store {
         await this.choose(picked);
       }
     } catch (error) {
-      this.error.set(message(error));
+      this.messages.fail(error);
     }
   }
 
@@ -256,14 +272,14 @@ export class Store {
       return;
     }
     if (picked.kind === 'unsupported') {
-      const name = picked.names[0] ?? 'Ce fichier';
-      this.error.set(`« ${name} » n’est ni un morceau, ni une partition, ni un projet Chantepart.`);
+      const name = picked.names[0];
+      this.messages.complain(({ messages }) => messages.unsupported(name ?? messages.thisFile));
       return;
     }
     if (!(await this.leaveSession())) {
       return;
     }
-    this.error.set('');
+    this.messages.calm();
     const known = this.picked()?.kind === 'pages' ? this.picked()!.names.length : 0;
     const all = picked.names.map((_, i) => i);
     const kept = this.order().filter((i) => i < known);
@@ -306,13 +322,13 @@ export class Store {
     if (!(await this.leaveSession()) || this.mustInstall('song')) {
       return;
     }
-    this.error.set('');
+    this.messages.calm();
     this.recording.set({ seconds: 0, peak: 0 });
     try {
       await this.backend.startRecording();
     } catch (error) {
       this.recording.set(null);
-      this.error.set(message(error));
+      this.messages.fail(error);
     }
   }
 
@@ -326,7 +342,7 @@ export class Store {
         await this.open(true);
       }
     } catch (error) {
-      this.error.set(message(error));
+      this.messages.fail(error);
     }
   }
 
@@ -410,13 +426,13 @@ export class Store {
   }
 
   private async leaveSession(): Promise<boolean> {
+    const { messages, untitled } = this.i18n.t();
     if (this.unsaved) {
+      const song = !!this.session();
       const leave = await this.ask({
-        title: this.session()
-          ? 'Quitter ce morceau sans l’enregistrer ?'
-          : 'Quitter cette partition sans l’enregistrer ?',
-        text: `${this.session() ? 'L’analyse' : 'La lecture'} et vos corrections seront perdues.`,
-        accept: 'Quitter sans enregistrer',
+        title: song ? messages.leaveSong : messages.leaveScore,
+        text: song ? messages.leaveSongText : messages.leaveScoreText,
+        accept: messages.leaveYes,
       });
       if (!leave) {
         return false;
@@ -425,9 +441,9 @@ export class Store {
     const interrupted = this.interrupted();
     if (interrupted !== null) {
       const drop = await this.ask({
-        title: `Renoncer à « ${interrupted || 'Sans titre'} » ?`,
-        text: 'Ce travail n’a pas été enregistré. Ouvrir autre chose l’efface définitivement.',
-        accept: 'Renoncer',
+        title: messages.discard(interrupted || untitled),
+        text: messages.discardText,
+        accept: messages.discardYes,
       });
       if (!drop) {
         return false;
@@ -470,7 +486,7 @@ export class Store {
       return true;
     } catch (error) {
       this.settings.set(before);
-      this.error.set(message(error));
+      this.messages.fail(error);
       return false;
     }
   }
@@ -518,7 +534,7 @@ export class Store {
         this.engraving.set(engraving);
       }
     } catch (error) {
-      this.error.set(message(error));
+      this.messages.fail(error);
     }
   }
 
@@ -618,7 +634,7 @@ export class Store {
   }
 
   private correct(task: () => Promise<void>): Promise<void> {
-    return this.enqueue(task).catch((error: unknown) => this.error.set(message(error)));
+    return this.enqueue(task).catch((error: unknown) => this.messages.fail(error));
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
@@ -648,12 +664,12 @@ export class Store {
       return;
     }
     if (!lyrics.ready) {
+      const { messages } = this.i18n.t();
+      const { name, size, licence } = lyrics.model;
       const go = await this.ask({
-        title: 'Télécharger la reconnaissance des paroles ?',
-        text:
-          `Le modèle ${lyrics.model.name} pèse ${Math.round(lyrics.model.size / 1e6)} Mo ` +
-          `(licence ${lyrics.model.licence}). Il s’installe une seule fois, puis tout se passe sur votre ordinateur.`,
-        accept: 'Télécharger',
+        title: messages.lyrics,
+        text: messages.lyricsText(name, Math.round(size / 1e6), this.i18n.say(licence)),
+        accept: messages.lyricsYes,
       });
       if (!go) {
         return;
@@ -665,7 +681,9 @@ export class Store {
       this.session.set({ ...session, words });
       this.dirty.set(true);
       await this.load();
-      this.info.set(words ? '' : 'Aucune parole n’a été reconnue.');
+      if (!words) {
+        this.messages.tell((t) => t.messages.noLyrics);
+      }
       this.phase.set('editor');
     });
   }
@@ -684,7 +702,7 @@ export class Store {
       const settings = this.settings();
       if (await this.backend.saveProject({ title, artist, patches, settings, choose })) {
         this.dirty.set(false);
-        this.info.set('Projet enregistré.');
+        this.messages.tell((t) => t.messages.saved);
       }
     });
   }
@@ -703,7 +721,7 @@ export class Store {
         : [];
       const name = await this.backend.exportScore(score, view, format, pages);
       if (name) {
-        this.info.set(`« ${name} » est prêt.`);
+        this.messages.tell((t) => t.messages.ready(name));
       }
     });
   }
@@ -729,7 +747,7 @@ export class Store {
       const folder = await this.backend.exportParts(parts, paper);
       if (folder) {
         this.choosingParts.set(false);
-        this.info.set(`${parts.length} partitions sont prêtes dans « ${folder} ».`);
+        this.messages.tell((t) => t.messages.allReady(parts.length, folder));
       }
     });
   }
@@ -759,7 +777,7 @@ export class Store {
 
   /** Traitement long, avec écran de progression. Revient à `fallback` en cas d'échec. */
   private async work(fallback: Phase, task: () => Promise<void>): Promise<void> {
-    this.error.set('');
+    this.messages.calm();
     this.progress.set(null);
     this.phase.set('working');
     try {
@@ -768,8 +786,7 @@ export class Store {
         this.phase.set(fallback);
       }
     } catch (error) {
-      const text = message(error);
-      this.error.set(text === CANCELLED ? '' : text);
+      this.messages.fail(error);
       this.phase.set(fallback);
     }
   }

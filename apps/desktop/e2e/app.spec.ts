@@ -39,7 +39,7 @@ test('corrige une note à la souris et au clavier, puis annule', async ({ page }
   await expect(current(page)).toHaveText('do♯ 3, noire, mesure 1');
   await page.keyboard.press('ArrowRight');
   await expect(current(page)).toHaveText('do 3, noire, mesure 1');
-  await page.getByRole('combobox', { name: 'Durée' }).selectOption({ label: 'Blanche' });
+  await page.getByRole('combobox', { name: 'Durée' }).selectOption({ label: 'blanche' });
   await expect(current(page)).toHaveText('do 3, blanche, mesure 1');
   await expect(page.locator('dl')).toContainText('Notes21');
   await page.keyboard.press('Control+z');
@@ -167,7 +167,7 @@ test('exporte tous les pupitres dans le même ton', async ({ page }) => {
   await page.getByRole('button', { name: 'Exporter' }).click();
   await page.getByRole('button', { name: /Plusieurs pupitres/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('checkbox', { name: 'Trombone' }).uncheck();
+  await dialog.getByRole('checkbox', { name: 'Trombone', exact: true }).uncheck();
   await dialog.getByRole('button', { name: 'Exporter 5 PDF' }).click();
   await expect(page.getByRole('status')).toContainText('5 partitions sont prêtes dans « Fanfare »');
   await expect(dialog).toBeHidden();

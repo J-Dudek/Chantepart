@@ -1,7 +1,7 @@
 {
   "id": "tuba",
-  "name": "Tuba",
-  "family": "Cuivres",
+  "name": { "fr": "Tuba", "en": "Tuba" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["tuba", "contrebasse", "basse", "bass", "tb"],
   "transposition": 0,
   "clef": "F4",

@@ -228,7 +228,7 @@ export class Desk {
       const parts = this.parts();
       if (await this.backend.saveParts(parts, this.layout(), choose)) {
         this.dirty.set(this.parts() !== parts);
-        this.messages.info.set('Projet enregistré.');
+        this.messages.tell((t) => t.messages.saved);
       }
     });
   }
@@ -246,10 +246,8 @@ export class Desk {
       }
       const name = await this.backend.exportScores(outputs, format, layout.paper);
       if (name) {
-        this.messages.info.set(
-          outputs.length > 1
-            ? `${outputs.length} partitions sont prêtes dans « ${name} ».`
-            : `« ${name} » est prêt.`,
+        this.messages.tell(({ messages }) =>
+          outputs.length > 1 ? messages.allReady(outputs.length, name) : messages.ready(name),
         );
       }
     });

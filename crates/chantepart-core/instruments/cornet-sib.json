@@ -1,7 +1,7 @@
 {
   "id": "cornet-sib",
-  "name": "Cornet si♭",
-  "family": "Cuivres",
+  "name": { "fr": "Cornet si♭", "en": "B♭ cornet" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["cornet", "cornet a pistons"],
   "transposition": 2,
   "clef": "G2",

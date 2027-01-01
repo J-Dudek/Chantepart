@@ -1,7 +1,7 @@
 {
   "id": "clarinette-basse",
-  "name": "Clarinette basse",
-  "family": "Clarinettes",
+  "name": { "fr": "Clarinette basse", "en": "Bass clarinet" },
+  "family": { "fr": "Clarinettes", "en": "Clarinets" },
   "aliases": ["clarinette basse", "bass clarinet"],
   "transposition": 14,
   "clef": "G2",

@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use chantepart_core::Lang;
 use chantepart_core::instrument::Level;
 use chantepart_core::progress::Job;
 use chantepart_sheets::engine::Engine;
@@ -61,7 +62,7 @@ fn lit_un_scan_et_une_photo() {
         level: Some(Level::Beginner),
         ..Wish::default()
     };
-    assert!(version(&scan, &easy).unwrap().issues.is_empty());
+    assert!(version(&scan, &easy, Lang::Fr).unwrap().issues.is_empty());
 
     // La même page photographiée de biais, dans l'ombre.
     let (seen, bars) = content(&read("photo.jpg"));

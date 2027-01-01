@@ -21,17 +21,20 @@ import {
   toggle,
   transpose,
 } from '../core/edit';
+import { I18n } from '../core/i18n/i18n';
+import { Messages } from '../core/messages';
 import { ExportFormat, LEVELS, Note, RhythmOptions, beatTicks } from '../core/model';
 import { Player, Source } from '../core/player';
 import { Store } from '../core/store';
 import { clock, seconds } from '../core/timing';
 import { Ensemble } from './ensemble';
+import { Language } from './language';
 import { Pick, ScoreView } from './score-view';
 
 @Component({
   selector: 'app-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Ensemble, ScoreView],
+  imports: [Ensemble, Language, ScoreView],
   templateUrl: './editor.html',
   styleUrl: './editor.css',
   host: { '(document:keydown)': 'key($event)' },
@@ -39,6 +42,9 @@ import { Pick, ScoreView } from './score-view';
 export class Editor {
   protected readonly store = inject(Store);
   protected readonly player = inject(Player);
+  protected readonly i18n = inject(I18n);
+  protected readonly t = this.i18n.t;
+  private readonly messages = inject(Messages);
   protected readonly levels = LEVELS;
   protected readonly durations = DURATIONS;
   protected readonly meters = ['2/4', '3/4', '4/4', '6/8', '9/8', '12/8'];
@@ -79,7 +85,7 @@ export class Editor {
 
   protected readonly description = computed(() => {
     const score = this.store.score();
-    return score ? describe(this.store.selectedNotes(), score) : '';
+    return score ? describe(this.store.selectedNotes(), score, this.t()) : '';
   });
   /** Réglages communs à toute la sélection. */
   protected readonly common = computed(() => {
@@ -108,8 +114,8 @@ export class Editor {
       return '';
     }
     const [low, high] = instrument.levels[score.level].range;
-    const fifths = score.key.fifths;
-    return `${pitchName(low, fifths)} à ${pitchName(high, fifths)}`;
+    const name = (pitch: number) => pitchName(pitch, score.key.fifths, this.t());
+    return this.t().song.rangeValue(name(low), name(high));
   });
 
   protected readonly duration = computed(() => {
@@ -239,13 +245,7 @@ export class Editor {
         count = result.count;
         return { notes: result.notes };
       })
-      .then(() =>
-        this.store.info.set(
-          count
-            ? `Passage recopié sur ${count} autre${count > 1 ? 's' : ''} boucle${count > 1 ? 's' : ''}.`
-            : 'Aucune autre boucle ne ressemble assez à ce passage, ou elles lui sont déjà identiques.',
-        ),
-      );
+      .then(() => this.messages.tell((t) => t.song.copied(count)));
   }
 
   // --- Lecture -------------------------------------------------------------
@@ -272,7 +272,7 @@ export class Editor {
         loop: this.looping() ? this.passage(chosen.length > 1 ? chosen : score.notes) : null,
       });
     } catch (error) {
-      this.store.error.set(error instanceof Error ? error.message : String(error));
+      this.messages.fail(error);
     }
   }
 

@@ -8,6 +8,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { I18n } from '../core/i18n/i18n';
 import { LEVELS, Level } from '../core/model';
 import { Messages } from '../core/messages';
 import { Desk } from '../core/sheet/desk';
@@ -20,12 +21,12 @@ import { Store } from '../core/store';
   template: `
     <dialog #dialog class="j6n-modal" aria-labelledby="version" (close)="closed.emit()">
       <div class="j6n-modal__header">
-        <h2 class="j6n-modal__title" id="version">Transposer ou simplifier</h2>
+        <h2 class="j6n-modal__title" id="version">{{ t().version.title }}</h2>
       </div>
       <div class="j6n-modal__body">
-        <p>Une nouvelle partie est créée à côté de « {{ desk.part()?.label }} », qui ne change pas.</p>
+        <p>{{ t().version.text(desk.part()?.label ?? '') }}</p>
         <div class="j6n-field">
-          <label class="j6n-label" for="target">Pour</label>
+          <label class="j6n-label" for="target">{{ t().version.target }}</label>
           <select id="target" class="j6n-select" (change)="instrument.set(value($event))">
             @for (family of store.families(); track family.name) {
               <optgroup [label]="family.name">
@@ -37,39 +38,41 @@ import { Store } from '../core/store';
           </select>
         </div>
         <fieldset>
-          <legend class="j6n-label">Difficulté</legend>
+          <legend class="j6n-label">{{ t().version.difficulty }}</legend>
           <label class="j6n-check">
             <input type="radio" name="wish" [checked]="level() === null" (change)="level.set(null)" />
-            Toutes les notes, comme l’original
+            {{ t().version.allNotes }}
           </label>
-          @for (item of levels; track item.id) {
+          @for (item of levels; track item) {
             <label class="j6n-check">
-              <input type="radio" name="wish" [checked]="level() === item.id" (change)="level.set(item.id)" />
-              {{ item.name }}
+              <input type="radio" name="wish" [checked]="level() === item" (change)="level.set(item)" />
+              {{ t().levels[item] }}
             </label>
           }
         </fieldset>
         <div class="j6n-field">
-          <label class="j6n-label" for="octave">Hauteur</label>
+          <label class="j6n-label" for="octave">{{ t().version.pitch }}</label>
           <select id="octave" class="j6n-select" (change)="octave.set(+value($event))">
-            <option value="1">Une octave plus haut</option>
-            <option value="0" selected>À la meilleure octave pour l’instrument</option>
-            <option value="-1">Une octave plus bas</option>
+            <option value="1">{{ t().version.octaveUp }}</option>
+            <option value="0" selected>{{ t().version.octaveBest }}</option>
+            <option value="-1">{{ t().version.octaveDown }}</option>
           </select>
         </div>
         @if (level() !== null) {
           <label class="j6n-check">
             <input type="checkbox" [checked]="keepKey()" (change)="keepKey.set(!keepKey())" />
-            Garder la tonalité, pour jouer avec les autres
+            {{ t().version.keepKey }}
           </label>
-          <p class="j6n-hint">
-            Seule la mélodie est reprise : nuances et articulations restent sur l’original.
-          </p>
+          <p class="j6n-hint">{{ t().version.melodyOnly }}</p>
         }
       </div>
       <div class="j6n-modal__footer">
-        <button type="button" class="j6n-btn j6n-btn--secondary" (click)="dialog.close()">Annuler</button>
-        <button type="button" class="j6n-btn" [disabled]="messages.busy()" (click)="create()">Créer</button>
+        <button type="button" class="j6n-btn j6n-btn--secondary" (click)="dialog.close()">
+          {{ t().cancel }}
+        </button>
+        <button type="button" class="j6n-btn" [disabled]="messages.busy()" (click)="create()">
+          {{ t().version.create }}
+        </button>
       </div>
     </dialog>
   `,
@@ -93,6 +96,7 @@ import { Store } from '../core/store';
 export class Version {
   readonly closed = output();
 
+  protected readonly t = inject(I18n).t;
   protected readonly store = inject(Store);
   protected readonly desk = inject(Desk);
   protected readonly messages = inject(Messages);

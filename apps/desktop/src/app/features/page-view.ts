@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input } from '@angular/core';
+import { I18n } from '../core/i18n/i18n';
 
 /** Pages prêtes à imprimer, l'une sous l'autre. */
 @Component({
@@ -37,15 +38,17 @@ export class PageView {
   readonly landscape = input(false);
 
   constructor() {
+    const { t } = inject(I18n);
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     effect(() => {
       const pages = this.pages();
+      const { sheet } = t();
       host.replaceChildren(
         ...pages.map((svg, i) => {
           // Analysée comme document à part, jamais comme HTML : aucun script ne peut s'exécuter.
           const page = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
           page.setAttribute('role', 'img');
-          page.setAttribute('aria-label', `Page ${i + 1} sur ${pages.length}`);
+          page.setAttribute('aria-label', sheet.page(i + 1, pages.length));
           return document.adoptNode(page);
         }),
       );

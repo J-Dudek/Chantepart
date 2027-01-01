@@ -1,7 +1,7 @@
 {
   "id": "violoncelle",
-  "name": "Violoncelle",
-  "family": "Cordes",
+  "name": { "fr": "Violoncelle", "en": "Cello" },
+  "family": { "fr": "Cordes", "en": "Strings" },
   "aliases": ["violoncelle", "cello", "vcl"],
   "transposition": 0,
   "clef": "F4",

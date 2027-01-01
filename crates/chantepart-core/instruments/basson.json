@@ -1,7 +1,7 @@
 {
   "id": "basson",
-  "name": "Basson",
-  "family": "Bois",
+  "name": { "fr": "Basson", "en": "Bassoon" },
+  "family": { "fr": "Bois", "en": "Woodwinds" },
   "aliases": ["basson", "bassoon", "fagotto"],
   "transposition": 0,
   "clef": "F4",

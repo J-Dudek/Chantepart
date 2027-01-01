@@ -12,7 +12,7 @@ use crate::parlando;
 use crate::patch::{self, Patch};
 use crate::rhythm::{self, Rhythm, RhythmOptions};
 use crate::transcription::RawNote;
-use crate::{Error, Result};
+use crate::{Error, Result, Text, text};
 
 /// Mélodie à écrire.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ pub struct Arrangement {
     pub tempo: f32,
     /// Tonalité écrite pour l'instrument.
     pub key: Key,
-    pub key_name: String,
+    pub key_name: Text,
     /// Demi-tons entre l'enregistrement et cette partition (octaves exclues).
     pub shift: i32,
     /// Demi-tons entre le son du morceau et la note écrite, octaves comprises.
@@ -90,7 +90,7 @@ pub struct Arrangement {
     pub beats: Vec<f32>,
     pub notes: Vec<Note>,
     /// Remarques à montrer au musicien.
-    pub notices: Vec<String>,
+    pub notices: Vec<Text>,
 }
 
 impl Arrangement {
@@ -244,54 +244,90 @@ fn arrange_on(
 
     let mut notices = Vec::new();
     if notes.is_empty() {
-        notices.push("Toutes les notes ont été effacées.".into());
+        notices.push(text!(
+            "Toutes les notes ont été effacées.",
+            "All notes have been deleted."
+        ));
     }
     let share = analysis.spoken_share();
     if options.follow == Follow::Instruments {
-        notices.push(
+        notices.push(text!(
             "Mélodie relevée dans les instruments : des notes d'accompagnement peuvent s'y glisser, \
-             surtout quand la mélodie tient une note."
-                .into(),
-        );
+             surtout quand la mélodie tient une note.",
+            "Melody taken from the instruments: some accompaniment notes may slip in, especially \
+             while the melody holds a note."
+        ));
     } else if share >= 0.02 {
         let percent = (share * 100.0).round();
+        let Text { fr, en } = recited;
         notices.push(match options.spoken {
-            Spoken::Melody if share >= 0.5 => format!(
+            Spoken::Melody if share >= 0.5 => text!(
                 "Voix parlée ou rappée à {percent} % : la mélodie est une proposition, tirée de \
-                 l'intonation et des accords. Celle des instruments conviendra peut-être mieux."
+                 l'intonation et des accords. Celle des instruments conviendra peut-être mieux.",
+                "{percent}% of the vocal is spoken or rapped: the melody is a suggestion, based on \
+                 intonation and chords. The instrumental melody may suit you better."
             ),
-            Spoken::Melody => format!(
-                "Passages dits plus que chantés ({recited}) : leur mélodie est déduite de \
-                 l'intonation et des accords. Vérifiez-la à l'oreille."
-            ),
-            Spoken::Rhythm => format!(
-                "Passages parlés ou rappés ({recited}) : seul leur rythme est écrit, en croix, sur \
-                 une même note."
-            ),
-            Spoken::Rest => format!("Passages parlés ou rappés ({recited}) : ils sont en silence."),
+            Spoken::Melody => Text {
+                fr: format!(
+                    "Passages dits plus que chantés ({fr}) : leur mélodie est déduite de \
+                     l'intonation et des accords. Vérifiez-la à l'oreille."
+                ),
+                en: format!(
+                    "Passages that are spoken more than sung ({en}): their melody is inferred from \
+                     intonation and chords. Check it by ear."
+                ),
+            },
+            Spoken::Rhythm => Text {
+                fr: format!(
+                    "Passages parlés ou rappés ({fr}) : seul leur rythme est écrit, en croix, sur \
+                     une même note."
+                ),
+                en: format!(
+                    "Spoken or rapped passages ({en}): only their rhythm is written, with cross \
+                     noteheads on a single pitch."
+                ),
+            },
+            Spoken::Rest => Text {
+                fr: format!("Passages parlés ou rappés ({fr}) : ils sont en silence."),
+                en: format!("Spoken or rapped passages ({en}): they are written as rests."),
+            },
         });
     }
     if fit.shift != 0 {
         let count = fit.shift.unsigned_abs();
-        notices.push(format!(
-            "Morceau transposé de {count} demi-ton{} vers {} pour simplifier la lecture : cette \
-             partition ne peut pas se jouer par-dessus l'enregistrement.",
-            if count > 1 { "s" } else { "" },
-            if fit.shift > 0 { "l'aigu" } else { "le grave" },
-        ));
+        let plural = if count > 1 { "s" } else { "" };
+        let up = fit.shift > 0;
+        notices.push(Text {
+            fr: format!(
+                "Morceau transposé de {count} demi-ton{plural} vers {} pour simplifier la lecture : \
+                 cette partition ne peut pas se jouer par-dessus l'enregistrement.",
+                if up { "l'aigu" } else { "le grave" },
+            ),
+            en: format!(
+                "Song transposed {} by {count} semitone{plural} to make it easier to read: this \
+                 score cannot be played along with the recording.",
+                if up { "up" } else { "down" },
+            ),
+        });
     }
-    if folded > 0 {
-        notices.push(format!(
-            "{folded} note{} hors de portée {} changé d'octave.",
-            if folded > 1 { "s" } else { "" },
-            if folded > 1 { "ont" } else { "a" },
-        ));
+    match folded {
+        0 => {}
+        1 => notices.push(text!(
+            "1 note hors de portée a changé d'octave.",
+            "1 note out of range was moved by an octave."
+        )),
+        _ => notices.push(text!(
+            "{folded} notes hors de portée ont changé d'octave.",
+            "{folded} notes out of range were moved by an octave."
+        )),
     }
-    let limit = instrument.level(options.level).max_accidentals;
-    if fit.key.fifths.abs() > limit && !melody.is_empty() {
-        notices.push(format!(
-            "La tonalité d'origine impose {} altérations à la clé, plus que prévu pour ce niveau.",
-            fit.key.fifths.abs()
+    let signs = fit.key.fifths.abs();
+    if signs > instrument.level(options.level).max_accidentals && !melody.is_empty() {
+        notices.push(text!(
+            "La tonalité d'origine impose {signs} altérations à la clé, plus que prévu pour ce \
+             niveau.",
+            "The original key needs {signs} sharps or flats in the key signature, more than this \
+             level should have."
         ));
     }
 
@@ -319,7 +355,7 @@ fn arrange_on(
 }
 
 /// « mesures 11 à 15 et 20 » : où la voix parle plus qu'elle ne chante.
-fn recited_bars(voice: &[RawNote], rhythm: &Rhythm) -> String {
+fn recited_bars(voice: &[RawNote], rhythm: &Rhythm) -> Text {
     let mut spans: Vec<(u32, u32)> = Vec::new();
     for note in voice.iter().filter(|n| n.spoken) {
         let beat = position(&rhythm.beats, note.onset).max(0.0) as u32;
@@ -330,23 +366,26 @@ fn recited_bars(voice: &[RawNote], rhythm: &Rhythm) -> String {
         }
     }
     let many = spans.len() > 1 || spans.first().is_some_and(|s| s.0 != s.1);
-    let shown: Vec<String> = spans
-        .iter()
-        .take(6)
-        .map(|(a, b)| {
-            if a == b {
-                a.to_string()
-            } else {
-                format!("{a} à {b}")
-            }
-        })
-        .collect();
+    let shown = |to: &str| -> String {
+        let list: Vec<String> = spans
+            .iter()
+            .take(6)
+            .map(|(a, b)| {
+                if a == b {
+                    a.to_string()
+                } else {
+                    format!("{a}{to}{b}")
+                }
+            })
+            .collect();
+        list.join(", ")
+    };
+    let plural = if many { "s" } else { "" };
     let more = if spans.len() > 6 { "…" } else { "" };
-    format!(
-        "mesure{} {}{more}",
-        if many { "s" } else { "" },
-        shown.join(", ")
-    )
+    Text {
+        fr: format!("mesure{plural} {}{more}", shown(" à ")),
+        en: format!("measure{plural} {}{more}", shown("–")),
+    }
 }
 
 /// La mélodie divise-t-elle ses temps en trois ?
@@ -1106,7 +1145,7 @@ pub(crate) mod tests {
             assert!(
                 a.notices
                     .iter()
-                    .any(|n| n.contains("proposition") || n.contains("mesures 1 à"))
+                    .any(|n| n.fr.contains("proposition") || n.fr.contains("mesures 1 à"))
             );
         }
     }
@@ -1137,7 +1176,7 @@ pub(crate) mod tests {
                     clean.notes.iter().map(|n| n.pitch).collect::<Vec<_>>()
                 );
                 assert_eq!(a.key, clean.key);
-                assert!(a.notices.iter().any(|n| n.contains("en croix")));
+                assert!(a.notices.iter().any(|n| n.fr.contains("en croix")));
             }
         }
     }
@@ -1266,7 +1305,7 @@ pub(crate) mod tests {
                 a.key.fifths.abs() <= 3,
                 "{} : {}",
                 part.instrument,
-                a.key_name
+                a.key_name.fr
             );
         }
     }

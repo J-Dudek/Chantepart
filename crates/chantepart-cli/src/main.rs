@@ -12,7 +12,9 @@ use chantepart_core::musicxml::{Chords, View};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, write_atomic};
 use chantepart_core::rhythm::RhythmOptions;
-use chantepart_core::{Error, Result, analysis, audio, init_runtime, midi, musicxml, perform};
+use chantepart_core::{
+    Error, Lang, Result, Text, analysis, audio, init_runtime, midi, musicxml, perform, text,
+};
 use chantepart_sheets::engine::Engine;
 use chantepart_sheets::sheet;
 use chantepart_sheets::simplify::{self, Wish};
@@ -40,6 +42,9 @@ struct Cli {
         global = true
     )]
     lecture: PathBuf,
+    /// Langue des messages et des partitions ; celle du système par défaut.
+    #[arg(long, global = true)]
+    langue: Option<LangArg>,
     #[command(subcommand)]
     command: Command,
 }
@@ -117,6 +122,29 @@ enum Command {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum LangArg {
+    Fr,
+    En,
+}
+
+impl From<LangArg> for Lang {
+    fn from(lang: LangArg) -> Self {
+        match lang {
+            LangArg::Fr => Self::Fr,
+            LangArg::En => Self::En,
+        }
+    }
+}
+
+/// Langue annoncée par le système. Windows n'en dit rien : c'est alors le français.
+fn system_language() -> Lang {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
+        .map_or(Lang::default(), |locale| Lang::of(&locale))
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum LevelArg {
     Debutant,
     Intermediaire,
@@ -159,31 +187,45 @@ fn default_library() -> &'static str {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    let lang = cli.langue.map_or_else(system_language, Into::into);
+    match run(cli, lang) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Erreur : {e}");
+            let Text { fr, en } = e.text();
+            let message = Text {
+                fr: format!("Erreur : {fr}"),
+                en: format!("Error: {en}"),
+            };
+            eprintln!("{}", message.get(lang));
             ExitCode::FAILURE
         }
     }
 }
 
-fn run(cli: Cli) -> Result<()> {
+/// Nom d'une étape, pendant qu'elle avance.
+fn stage_name(stage: Stage) -> Text<&'static str> {
+    let (fr, en) = match stage {
+        Stage::Download => ("Téléchargement", "Download"),
+        Stage::Decode => ("Lecture", "Reading"),
+        Stage::Separate => ("Isolation de la voix", "Voice separation"),
+        Stage::Transcribe => ("Transcription", "Transcription"),
+        Stage::Instruments => ("Écoute des instruments", "Instrument listening"),
+        Stage::Rhythm => ("Rythme", "Rhythm"),
+        Stage::Lyrics => ("Paroles", "Lyrics"),
+        Stage::Clean => ("Nettoyage des pages", "Page cleaning"),
+        Stage::Read => ("Lecture des notes", "Note reading"),
+        Stage::Reread => ("Relecture", "Second reading"),
+        Stage::Check => ("Vérification", "Checking"),
+    };
+    Text { fr, en }
+}
+
+fn run(cli: Cli, lang: Lang) -> Result<()> {
     let cancel = AtomicBool::new(false);
     let report = |stage: Stage, ratio: f32| {
-        let name = match stage {
-            Stage::Download => "Téléchargement",
-            Stage::Decode => "Lecture",
-            Stage::Separate => "Isolation de la voix",
-            Stage::Transcribe => "Transcription",
-            Stage::Instruments => "Écoute des instruments",
-            Stage::Rhythm => "Rythme",
-            Stage::Lyrics => "Paroles",
-            Stage::Clean => "Nettoyage des pages",
-            Stage::Read => "Lecture des notes",
-            Stage::Reread => "Relecture",
-            Stage::Check => "Vérification",
-        };
+        let name = stage_name(stage);
+        let name = name.get(lang);
         eprint!("\r{name:<22}{:>4.0} %", ratio * 100.0);
         if ratio >= 1.0 {
             eprintln!();
@@ -195,7 +237,7 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Instruments => {
             for i in instrument::all() {
-                println!("{:<22}{}", i.id, i.name);
+                println!("{:<22}{}", i.id, i.name.get(lang));
             }
             Ok(())
         }
@@ -215,7 +257,7 @@ fn run(cli: Cli) -> Result<()> {
             std::fs::create_dir_all(&output).map_err(|e| Error::file(&output, e))?;
             let read = sheet::open(&pages, &engine, &job)?;
             for notice in &read.notices {
-                println!("{notice}");
+                println!("{}", notice.get(lang));
             }
             for (i, part) in read.parts.iter().enumerate() {
                 let part = if instrument.is_some() || level.is_some() {
@@ -225,18 +267,30 @@ fn run(cli: Cli) -> Result<()> {
                         level: level.map(Into::into),
                         ..Wish::default()
                     };
-                    &simplify::version(part, &wish)?
+                    &simplify::version(part, &wish, lang)?
                 } else {
                     part
                 };
-                println!("{}. « {} », {}", i + 1, part.title, part.label);
+                let (rank, title) = (i + 1, &part.title);
+                let heading = text!("{rank}. « {title} »", "{rank}. “{title}”");
+                println!("{}, {}", heading.get(lang), part.label);
                 for issue in &part.issues {
-                    let place = issue.measure.map(|m| format!("mesure {m} : "));
-                    let done = if issue.fixed { " (réparé)" } else { "" };
-                    println!("   {}{}{done}", place.unwrap_or_default(), issue.text);
+                    let place = issue
+                        .measure
+                        .map(|m| text!("mesure {m} : ", "measure {m}: "));
+                    let done = match issue.fixed {
+                        true => text!(" (réparé)", " (fixed)"),
+                        false => Text::default(),
+                    };
+                    println!(
+                        "   {}{}{}",
+                        place.unwrap_or_default().get(lang),
+                        issue.text.get(lang),
+                        done.get(lang)
+                    );
                 }
                 let file = output.join(format!("partie-{}.musicxml", i + 1));
-                write_atomic(&file, sheet::export(part)?.as_bytes())?;
+                write_atomic(&file, sheet::export(part, lang)?.as_bytes())?;
             }
             if originaux {
                 for (i, page) in read.pages.iter().enumerate() {
@@ -288,7 +342,7 @@ fn run(cli: Cli) -> Result<()> {
             } else {
                 if let Some(model) = models.missing().first() {
                     return Err(Error::ModelMissing(format!(
-                        "{} (lancez « chantepart-cli install »)",
+                        "{} (chantepart-cli install)",
                         model.name
                     )));
                 }
@@ -344,28 +398,33 @@ fn run(cli: Cli) -> Result<()> {
                     },
                     &project.patches,
                 )?;
-                println!(
-                    "{} : {}, {}/{}, {} à la {}, {} notes",
-                    level.name(),
-                    score.key_name,
-                    score.time().signature().0,
-                    score.time().signature().1,
-                    score.tempo,
-                    if score.compound {
-                        "noire pointée"
-                    } else {
-                        "noire"
-                    },
-                    score.notes.len()
-                );
+                let (beats, unit) = score.time().signature();
+                let (tempo, count) = (score.tempo, score.notes.len());
+                let (key, name) = (&score.key_name, level.name());
+                let beat = match score.compound {
+                    true => text!("noire pointée", "dotted quarter note"),
+                    false => text!("noire", "quarter note"),
+                };
+                let summary = Text {
+                    fr: format!(
+                        "{} : {}, {beats}/{unit}, {tempo} à la {}, {count} notes",
+                        name.fr, key.fr, beat.fr
+                    ),
+                    en: format!(
+                        "{}: {}, {beats}/{unit}, {} = {tempo}, {count} notes",
+                        name.en, key.en, beat.en
+                    ),
+                };
+                println!("{}", summary.get(lang));
                 for notice in &score.notices {
-                    println!("  {notice}");
+                    println!("  {}", notice.get(lang));
                 }
-                let suffix = level.name().to_lowercase().replace('é', "e");
+                // Les noms des fichiers ne dépendent pas de la langue : un script peut compter dessus.
+                let suffix = level.name().fr.to_lowercase().replace('é', "e");
                 let base = output.join(format!("{stem}-{instrument}-{suffix}"));
                 write_atomic(
                     &base.with_extension("musicxml"),
-                    musicxml::export(&score, &view)?.xml.as_bytes(),
+                    musicxml::export(&score, &view, lang)?.xml.as_bytes(),
                 )?;
                 write_atomic(&base.with_extension("mid"), &midi::export(&score)?)?;
                 if son {

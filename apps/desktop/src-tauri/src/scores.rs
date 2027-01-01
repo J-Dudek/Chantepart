@@ -4,7 +4,7 @@ use chantepart_core::instrument::{self, Instrument};
 use chantepart_core::models::ModelInfo;
 use chantepart_core::pdf::{self, Paper};
 use chantepart_core::project::write_atomic;
-use chantepart_core::{Error, audio as sound, perform};
+use chantepart_core::{Error, Lang, Text, audio as sound, perform, text};
 use chantepart_sheets::check::Issue;
 use chantepart_sheets::play::{self, Performance};
 use chantepart_sheets::sheet::{self, Part};
@@ -14,9 +14,8 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
-use crate::commands::{
-    Answer, blocking, choose_folder, choose_path, heavy, played, safe_name, text,
-};
+use crate::commands::{blocking, choose_folder, choose_path, heavy, played, project, safe_name};
+use crate::failure::{Answer, Failure, no_score};
 use crate::recovery::Parts;
 use crate::state::{AppState, PROJECT_EXTENSION, ScoreSession};
 
@@ -26,7 +25,7 @@ pub struct ScoreView {
     parts: Vec<Part>,
     /// Nombre de pages de l'original.
     pages: usize,
-    notices: Vec<String>,
+    notices: Vec<Text>,
     saved: bool,
     dirty: bool,
     settings: serde_json::Value,
@@ -65,7 +64,7 @@ pub async fn original_page(state: State<'_, AppState>, page: usize) -> Answer<Re
     let pages = inner.score.as_ref().map(|s| &s.sheet.pages);
     let data = pages
         .and_then(|p| p.get(page))
-        .ok_or("Cette page n'existe pas.")?;
+        .ok_or_else(|| text!("Cette page n'existe pas.", "This page does not exist."))?;
     Ok(Response::new(data.clone()))
 }
 
@@ -90,7 +89,7 @@ pub async fn remember_parts(
         draft.apply(score);
         Parts::of(score)
     };
-    state.recovery.note_parts(&draft).map_err(text)
+    state.recovery.note_parts(&draft).map_err(Failure::from)
 }
 
 /// Enregistre la partition. Rend `false` si l'utilisateur a renoncé.
@@ -101,17 +100,20 @@ pub async fn save_parts(
     settings: serde_json::Value,
     choose: bool,
 ) -> Answer<bool> {
-    let title = parts.first().ok_or("Il n'y a rien à enregistrer.")?;
-    let name = format!("{}.{PROJECT_EXTENSION}", safe_name(&title.title));
+    let first = parts
+        .first()
+        .ok_or_else(|| text!("Il n'y a rien à enregistrer.", "There is nothing to save."))?;
+    let lang = app.state::<AppState>().lang();
+    let name = format!("{}.{PROJECT_EXTENSION}", safe_name(&first.title, lang));
     let known = {
         let state = app.state::<AppState>();
         let inner = state.lock();
-        let score = inner.score.as_ref().ok_or("Aucune partition ouverte.")?;
+        let score = inner.score.as_ref().ok_or_else(no_score)?;
         score.path.clone()
     };
     let path = match known.filter(|_| !choose) {
         Some(path) => path,
-        None => match choose_path(&app, name, "Projet Chantepart", PROJECT_EXTENSION).await? {
+        None => match choose_path(&app, name, project(), PROJECT_EXTENSION).await? {
             Some(path) => path,
             None => return Ok(false),
         },
@@ -119,10 +121,10 @@ pub async fn save_parts(
     blocking(move || {
         let state = app.state::<AppState>();
         let mut inner = state.lock();
-        let score = inner.score.as_mut().ok_or("Aucune partition ouverte.")?;
+        let score = inner.score.as_mut().ok_or_else(no_score)?;
         score.sheet.parts = parts;
         score.sheet.settings = settings;
-        score.sheet.save(&path).map_err(text)?;
+        score.sheet.save(&path)?;
         score.path = Some(path);
         score.dirty = false;
         state.recovery.forget();
@@ -133,16 +135,19 @@ pub async fn save_parts(
 
 /// Réécrit une partie pour un autre instrument ou un autre niveau.
 #[tauri::command]
-pub async fn version(part: Part, wish: Wish) -> Answer<Part> {
-    blocking(move || simplify::version(&part, &wish))
+pub async fn version(state: State<'_, AppState>, part: Part, wish: Wish) -> Answer<Part> {
+    let lang = state.lang();
+    blocking(move || simplify::version(&part, &wish, lang))
         .await?
-        .map_err(text)
+        .map_err(Failure::from)
 }
 
 /// Contrôle une partie corrigée.
 #[tauri::command]
 pub async fn inspect(xml: String) -> Answer<Vec<Issue>> {
-    blocking(move || sheet::inspect(&xml)).await?.map_err(text)
+    blocking(move || sheet::inspect(&xml))
+        .await?
+        .map_err(Failure::from)
 }
 
 /// Façon de jouer une partie.
@@ -175,9 +180,7 @@ impl Playing {
 /// Instants des notes et des mesures, reprises déroulées.
 #[tauri::command]
 pub async fn follow_part(playing: Playing) -> Answer<Performance> {
-    blocking(move || Ok(playing.interpret()?.0))
-        .await?
-        .map_err(text)
+    blocking(move || Ok(playing.interpret()?.0)).await?
 }
 
 /// La partie jouée par l'instrument : PCM 16 bits, stéréo.
@@ -185,10 +188,9 @@ pub async fn follow_part(playing: Playing) -> Answer<Performance> {
 pub async fn perform_part(playing: Playing) -> Answer<Response> {
     blocking(move || {
         let (performance, instrument) = playing.interpret()?;
-        Ok::<_, Error>(played(&performance.sound(instrument)?))
+        Ok(played(&performance.sound(instrument)?))
     })
     .await?
-    .map_err(text)
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -201,12 +203,13 @@ pub enum Format {
 }
 
 impl Format {
-    fn file(self) -> (&'static str, &'static str) {
+    /// Nom du format dans une fenêtre de fichiers, et extension.
+    fn file(self) -> (Text, &'static str) {
         match self {
-            Self::Pdf => ("PDF", "pdf"),
-            Self::MusicXml => ("MusicXML", "musicxml"),
-            Self::Midi => ("MIDI", "mid"),
-            Self::Wav => ("Son", "wav"),
+            Self::Pdf => (Text::raw("PDF"), "pdf"),
+            Self::MusicXml => (Text::raw("MusicXML"), "musicxml"),
+            Self::Midi => (Text::raw("MIDI"), "mid"),
+            Self::Wav => (text!("Son", "Audio"), "wav"),
         }
     }
 }
@@ -220,13 +223,12 @@ pub struct Output {
 }
 
 impl Output {
-    fn name(&self) -> String {
-        let Part { title, label, .. } = &self.part;
-        let title = if title.is_empty() { "Partition" } else { title };
-        safe_name(&format!("{title} - {label}"))
+    fn name(&self, lang: Lang) -> String {
+        let title = safe_name(&self.part.title, lang);
+        safe_name(&format!("{title} - {}", self.part.label), lang)
     }
 
-    fn data(&self, format: Format, paper: Paper) -> Result<Vec<u8>, Error> {
+    fn data(&self, format: Format, paper: Paper, lang: Lang) -> Result<Vec<u8>, Error> {
         let playing = || Playing {
             xml: self.part.xml.clone(),
             instrument: self.part.instrument.clone(),
@@ -235,7 +237,7 @@ impl Output {
         };
         match format {
             Format::Pdf => pdf::export(&self.pages, paper, &self.part.title),
-            Format::MusicXml => sheet::export(&self.part).map(String::into_bytes),
+            Format::MusicXml => sheet::export(&self.part, lang).map(String::into_bytes),
             Format::Midi => {
                 let playing = playing();
                 let (performance, instrument) = playing.interpret()?;
@@ -260,8 +262,9 @@ pub async fn export_scores(
     paper: Paper,
 ) -> Answer<Option<String>> {
     let (label, extension) = format.file();
+    let lang = app.state::<AppState>().lang();
     let target = if let [only] = outputs.as_slice() {
-        let name = format!("{}.{extension}", only.name());
+        let name = format!("{}.{extension}", only.name(lang));
         choose_path(&app, name, label, extension).await?
     } else {
         blocking(move || choose_folder(&app)).await?
@@ -271,11 +274,11 @@ pub async fn export_scores(
     };
     blocking(move || {
         if let [only] = outputs.as_slice() {
-            write_atomic(&target, &only.data(format, paper)?)?;
+            write_atomic(&target, &only.data(format, paper, lang)?)?;
         } else {
-            let names = distinct(outputs.iter().map(Output::name).collect());
+            let names = distinct(outputs.iter().map(|o| o.name(lang)).collect());
             for (output, name) in outputs.iter().zip(names) {
-                let data = output.data(format, paper)?;
+                let data = output.data(format, paper, lang)?;
                 write_atomic(&target.join(format!("{name}.{extension}")), &data)?;
             }
         }
@@ -283,7 +286,6 @@ pub async fn export_scores(
         Ok(Some(name.to_string_lossy().into_owned()))
     })
     .await?
-    .map_err(text)
 }
 
 /// Numérote les noms qui se répètent : aucun fichier n'en remplace un autre.
@@ -333,7 +335,7 @@ mod tests {
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"148\" height=\"210\"/>".into(),
             ],
         };
-        assert_eq!(output.name(), "A - Trompette");
+        assert_eq!(output.name(Lang::Fr), "A - Trompette");
         for (name, start) in [
             ("pdf", b"%PDF".as_slice()),
             ("musicXml", b"<?xml"),
@@ -341,7 +343,12 @@ mod tests {
             ("wav", b"RIFF"),
         ] {
             let format: Format = serde_json::from_str(&format!("\"{name}\"")).unwrap();
-            assert!(output.data(format, Paper::A5).unwrap().starts_with(start));
+            assert!(
+                output
+                    .data(format, Paper::A5, Lang::Fr)
+                    .unwrap()
+                    .starts_with(start)
+            );
         }
     }
 }

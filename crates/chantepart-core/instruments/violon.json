@@ -1,7 +1,7 @@
 {
   "id": "violon",
-  "name": "Violon",
-  "family": "Cordes",
+  "name": { "fr": "Violon", "en": "Violin" },
+  "family": { "fr": "Cordes", "en": "Strings" },
   "aliases": ["violon", "violin", "violino", "vln"],
   "transposition": 0,
   "clef": "G2",

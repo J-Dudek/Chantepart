@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import type { VerovioOptions } from 'verovio';
 import type { VerovioToolkit } from 'verovio/esm';
+import { Complaint } from './messages';
 import { Paper } from './model';
 import { Fitted, Heading, Layout, decorate, fit } from './sheet/layout';
 
@@ -71,7 +72,7 @@ export class Engraver {
       toolkit.resetOptions();
       toolkit.setOptions(options);
       if (!toolkit.loadData(source)) {
-        throw new Error('La partition n’a pas pu être gravée.');
+        throw new Complaint((t) => t.messages.notEngraved);
       }
       return resize;
     });
@@ -93,7 +94,7 @@ export class Engraver {
       ...options,
     });
     if (!toolkit.loadData(xml)) {
-      throw new Error('La partition n’a pas pu être gravée.');
+      throw new Complaint((t) => t.messages.notEngraved);
     }
     return Array.from({ length: toolkit.getPageCount() }, (_, i) => toolkit.renderToSVG(i + 1));
   }

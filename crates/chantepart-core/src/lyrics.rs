@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::dsp::{Stft, quantile, rms};
 use crate::notation::Note;
 use crate::progress::{Job, Stage};
-use crate::{Error, Result, audio, runtime};
+use crate::{Error, Result, audio, runtime, text};
 
 /// Mot chanté, daté en secondes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,7 +106,10 @@ impl Listener {
             ])?;
             let (_, logits) = outputs["outputs"].try_extract_tensor::<f32>()?;
             if logits.len() != self.tokens.len() + DURATIONS {
-                return Err(Error::Runtime("modèle de paroles inattendu".into()));
+                return Err(Error::Runtime(text!(
+                    "modèle de paroles inattendu",
+                    "unexpected lyrics model"
+                )));
             }
             let token = strongest(&logits[..=blank]);
             let mut skip = strongest(&logits[blank + 1..]);

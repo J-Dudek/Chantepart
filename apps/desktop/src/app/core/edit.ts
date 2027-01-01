@@ -1,15 +1,16 @@
 import { BEAT, Note, Score, barTicks } from './model';
+import type { NoteType } from './sheet/note-edits';
 
 /** Durées proposées à l'utilisateur, de la double croche à la ronde. */
-export const DURATIONS: readonly { ticks: number; name: string }[] = [
-  { ticks: 3, name: 'Double croche' },
-  { ticks: 6, name: 'Croche' },
-  { ticks: 9, name: 'Croche pointée' },
-  { ticks: 12, name: 'Noire' },
-  { ticks: 18, name: 'Noire pointée' },
-  { ticks: 24, name: 'Blanche' },
-  { ticks: 36, name: 'Blanche pointée' },
-  { ticks: 48, name: 'Ronde' },
+export const DURATIONS: readonly { ticks: number; type: NoteType; dots: number }[] = [
+  { ticks: 3, type: '16th', dots: 0 },
+  { ticks: 6, type: 'eighth', dots: 0 },
+  { ticks: 9, type: 'eighth', dots: 1 },
+  { ticks: 12, type: 'quarter', dots: 0 },
+  { ticks: 18, type: 'quarter', dots: 1 },
+  { ticks: 24, type: 'half', dots: 0 },
+  { ticks: 36, type: 'half', dots: 1 },
+  { ticks: 48, type: 'whole', dots: 0 },
 ];
 
 /** Plus petit déplacement : une double croche. */

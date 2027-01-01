@@ -2,8 +2,8 @@
 //! fichiers sont toujours désignés par l'utilisateur dans une fenêtre du système.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use chantepart_core::arrange::{self, Arrangement, Options};
@@ -16,7 +16,9 @@ use chantepart_core::patch::{self, Patch};
 use chantepart_core::pdf::{self, Paper};
 use chantepart_core::progress::{Job, Stage};
 use chantepart_core::project::{Project, Sounds, write_atomic};
-use chantepart_core::{Error, analysis, audio as sound, init_runtime, midi, musicxml, perform};
+use chantepart_core::{
+    Error, Lang, Text, analysis, audio as sound, init_runtime, midi, musicxml, perform, text,
+};
 use chantepart_sheets::engine::Engine;
 use chantepart_sheets::sheet::{self, Sheet};
 use chantepart_sheets::source;
@@ -25,6 +27,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
+use crate::failure::{Answer, Failure, no_song};
 use crate::paths;
 use crate::recorder::Recorder;
 use crate::recovery::{Draft, Work};
@@ -34,18 +37,13 @@ use crate::state::{
 };
 use crate::system;
 
-pub type Answer<T> = Result<T, String>;
-
 /// Fréquence des sons envoyés à l'interface.
 const LISTEN_RATE: u32 = 32_000;
-
-pub fn text(e: Error) -> String {
-    e.to_string()
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
+    lang: Lang,
     version: &'static str,
     instruments: &'static [Instrument],
     missing: Vec<ModelInfo>,
@@ -160,25 +158,33 @@ pub async fn heavy<T: Send + 'static>(
             let _busy = state.start()?;
             let report = reporter(&app);
             let job = Job::new(&report, &state.cancel);
-            work(&app, &state, &job).map_err(text)
+            work(&app, &state, &job).map_err(Failure::from)
         })
         .join()
     })
     .await?
     // Un décodeur qui échoue brutalement ne doit pas fermer l'application.
-    .unwrap_or_else(|_| Err("Le traitement s'est arrêté de façon inattendue.".into()));
+    .unwrap_or_else(|_| {
+        Err(text!(
+            "Le traitement s'est arrêté de façon inattendue.",
+            "The task stopped unexpectedly."
+        )
+        .into())
+    });
     shared.state::<AppState>().lock().failure = done.as_ref().err().cloned();
     done
 }
 
+/// État de l'application au lancement. `locale` est la langue du système.
 #[tauri::command]
-pub fn bootstrap(state: State<AppState>) -> Bootstrap {
+pub fn bootstrap(state: State<AppState>, locale: String) -> Bootstrap {
     let open = |state: &AppState| {
         let inner = state.lock();
         inner.session.is_some() || inner.score.is_some()
     };
     let pending = state.is_busy() || open(&state);
     Bootstrap {
+        lang: state.greet(&locale),
         pending,
         interrupted: (!pending).then(|| state.recovery.title()).flatten(),
         engine: state.engine.missing(),
@@ -190,6 +196,13 @@ pub fn bootstrap(state: State<AppState>) -> Bootstrap {
         lyrics: models::LYRICS,
         has_lyrics: state.models.has_lyrics(),
     }
+}
+
+/// Change la langue de l'application, et la retient.
+#[tauri::command]
+pub async fn set_language(state: State<'_, AppState>, lang: Lang) -> Answer<()> {
+    state.choose(lang);
+    Ok(())
 }
 
 #[tauri::command]
@@ -213,10 +226,11 @@ pub struct Missing {
 pub async fn import_model(app: AppHandle) -> Answer<Option<Missing>> {
     let picker = app.clone();
     let choice = blocking(move || {
+        let lang = picker.state::<AppState>().lang();
         dialog(&picker)
-            .set_title("Choisir un fichier téléchargé")
+            .set_title(text!("Choisir un fichier téléchargé", "Choose a downloaded file").get(lang))
             .add_filter(
-                "Fichiers de Chantepart",
+                text!("Fichiers de Chantepart", "Chantepart files").get(lang),
                 &["onnx", "zip", "deb", "msi", "traineddata"],
             )
             .blocking_pick_file()
@@ -250,24 +264,28 @@ pub enum Wanted {
 pub async fn pick_file(app: AppHandle, wanted: Wanted) -> Answer<Option<Picked>> {
     let picker = app.clone();
     let choice = blocking(move || {
+        let lang = picker.state::<AppState>().lang();
         let dialog = dialog(&picker);
         match wanted {
             Wanted::Song => dialog
-                .set_title("Ouvrir un morceau")
-                .add_filter("Morceaux", &AUDIO_EXTENSIONS)
+                .set_title(text!("Ouvrir un morceau", "Open a song").get(lang))
+                .add_filter(text!("Morceaux", "Songs").get(lang), &AUDIO_EXTENSIONS)
                 .blocking_pick_file()
                 .map(|f| vec![f]),
             // Les photos d'une même partition se choisissent ensemble.
             Wanted::Score => dialog
-                .set_title("Ouvrir une partition")
+                .set_title(text!("Ouvrir une partition", "Open a score").get(lang))
                 .add_filter(
-                    "Partitions",
+                    text!("Partitions", "Scores").get(lang),
                     &[&source::EXTENSIONS[..], &sheet::MUSICXML[..]].concat(),
                 )
                 .blocking_pick_files(),
             Wanted::Project => dialog
-                .set_title("Ouvrir un projet")
-                .add_filter("Projets Chantepart", &[PROJECT_EXTENSION])
+                .set_title(text!("Ouvrir un projet", "Open a project").get(lang))
+                .add_filter(
+                    text!("Projets Chantepart", "Chantepart projects").get(lang),
+                    &[PROJECT_EXTENSION],
+                )
                 .blocking_pick_file()
                 .map(|f| vec![f]),
         }
@@ -296,7 +314,7 @@ pub async fn open_picked(app: AppHandle, solo: bool, order: Vec<usize>) -> Answe
         let path = picked
             .first()
             .cloned()
-            .ok_or_else(|| Error::Invalid("aucun fichier choisi".into()))?;
+            .ok_or_else(|| Error::Invalid(text!("aucun fichier choisi", "no file chosen")))?;
         let kind = crate::state::kind(&path);
         if matches!(kind, Kind::Pages | Kind::MusicXml) {
             if kind == Kind::Pages
@@ -406,7 +424,7 @@ pub async fn remember(state: State<'_, AppState>, draft: Draft) -> Answer<()> {
         Draft { project, ..draft }.apply(session);
         Draft::of(session)
     };
-    state.recovery.note(&draft).map_err(text)
+    state.recovery.note(&draft).map_err(Failure::from)
 }
 
 /// Quitte le travail ouvert, ou renonce au travail interrompu.
@@ -421,8 +439,12 @@ pub async fn leave(state: State<'_, AppState>) -> Answer<()> {
 }
 
 fn start_runtime(app: &AppHandle) -> Result<(), Error> {
-    let library = paths::runtime_library(app)
-        .ok_or_else(|| Error::Runtime("ONNX Runtime est introuvable".into()))?;
+    let library = paths::runtime_library(app).ok_or_else(|| {
+        Error::Runtime(text!(
+            "ONNX Runtime est introuvable",
+            "ONNX Runtime was not found"
+        ))
+    })?;
     init_runtime(&library)
 }
 
@@ -437,7 +459,12 @@ pub async fn find_lyrics(app: AppHandle) -> Answer<usize> {
             .as_ref()
             .and_then(|s| s.audio.as_ref())
             .map(|a| a.voice.iter().map(|s| f32::from(*s) / 32_768.0).collect())
-            .ok_or_else(|| Error::Invalid("l'enregistrement n'est pas disponible".into()))?;
+            .ok_or_else(|| {
+                Error::Invalid(text!(
+                    "l'enregistrement n'est pas disponible",
+                    "the recording is not available"
+                ))
+            })?;
         let voice: Vec<f32> = voice;
         if !state.models.has_lyrics() {
             state.models.install_lyrics(job)?;
@@ -459,9 +486,16 @@ pub async fn find_lyrics(app: AppHandle) -> Answer<usize> {
 pub async fn record_start(app: AppHandle) -> Answer<()> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let mut recorder = state.recorder.lock().map_err(|e| e.to_string())?;
+        let mut recorder = state
+            .recorder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if recorder.is_some() {
-            return Err("Un enregistrement est déjà en cours.".to_owned());
+            return Err(text!(
+                "Un enregistrement est déjà en cours.",
+                "A recording is already in progress."
+            )
+            .into());
         }
         let events = app.clone();
         *recorder = Some(Recorder::start(move |level| {
@@ -479,7 +513,11 @@ pub async fn record_start(app: AppHandle) -> Answer<()> {
 pub async fn record_stop(app: AppHandle, keep: bool) -> Answer<Option<Picked>> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let recorder = state.recorder.lock().map_err(|e| e.to_string())?.take();
+        let recorder = state
+            .recorder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         let Some(recorder) = recorder else {
             return Ok(None);
         };
@@ -487,7 +525,9 @@ pub async fn record_stop(app: AppHandle, keep: bool) -> Answer<Option<Picked>> {
         if !keep {
             return Ok(None);
         }
-        Ok(Some(state.pick(vec![take.save(&state.takes)?])))
+        Ok(Some(
+            state.pick(vec![take.save(&state.takes, state.lang())?]),
+        ))
     })
     .await?
 }
@@ -504,13 +544,17 @@ pub async fn arrange(
     patches: Vec<Patch>,
 ) -> Answer<Arrangement> {
     let inner = state.lock();
-    let session = inner.session.as_ref().ok_or("Aucun morceau ouvert.")?;
-    arrange::arrange(&session.project.analysis, &options, &patches).map_err(text)
+    let session = inner.session.as_ref().ok_or_else(no_song)?;
+    arrange::arrange(&session.project.analysis, &options, &patches).map_err(Failure::from)
 }
 
 #[tauri::command]
-pub async fn engrave(score: Arrangement, view: View) -> Answer<Engraving> {
-    musicxml::export(&score, &view).map_err(text)
+pub async fn engrave(
+    state: State<'_, AppState>,
+    score: Arrangement,
+    view: View,
+) -> Answer<Engraving> {
+    musicxml::export(&score, &view, state.lang()).map_err(Failure::from)
 }
 
 #[derive(Serialize)]
@@ -529,12 +573,12 @@ pub async fn amend(
     mut notes: Vec<Note>,
 ) -> Answer<Amended> {
     let inner = state.lock();
-    let session = inner.session.as_ref().ok_or("Aucun morceau ouvert.")?;
+    let session = inner.session.as_ref().ok_or_else(no_song)?;
     let analysis = &session.project.analysis;
     notes.retain(|n| n.duration > 0 && (0..=127).contains(&n.pitch) && n.start < 1 << 24);
-    let before = arrange::arrange(analysis, &options, &patches).map_err(text)?;
+    let before = arrange::arrange(analysis, &options, &patches)?;
     patch::append(&mut patches, patch::diff(&before, &notes, options.follow));
-    let score = arrange::arrange(analysis, &options, &patches).map_err(text)?;
+    let score = arrange::arrange(analysis, &options, &patches)?;
     Ok(Amended { patches, score })
 }
 
@@ -542,8 +586,8 @@ pub async fn amend(
 #[tauri::command]
 pub async fn common_shift(state: State<'_, AppState>, parts: Vec<Options>) -> Answer<i32> {
     let inner = state.lock();
-    let session = inner.session.as_ref().ok_or("Aucun morceau ouvert.")?;
-    arrange::common_shift(&session.project.analysis, &parts).map_err(text)
+    let session = inner.session.as_ref().ok_or_else(no_song)?;
+    arrange::common_shift(&session.project.analysis, &parts).map_err(Failure::from)
 }
 
 #[derive(Deserialize)]
@@ -563,7 +607,12 @@ pub async fn audio(state: State<'_, AppState>, track: Track) -> Answer<Response>
         .session
         .as_ref()
         .and_then(|s| s.audio.as_ref())
-        .ok_or("L'enregistrement n'est pas disponible.")?;
+        .ok_or_else(|| {
+            text!(
+                "L'enregistrement n'est pas disponible.",
+                "The recording is not available."
+            )
+        })?;
     Ok(match track {
         Track::Mix => pcm(sounds.mix.iter().copied()),
         Track::Voice => pcm(sounds.voice.iter().copied()),
@@ -592,9 +641,7 @@ pub fn played(samples: &[f32]) -> Response {
 /// [`perform::RATE`].
 #[tauri::command]
 pub async fn perform(score: Arrangement, speed: f32) -> Answer<Response> {
-    blocking(move || Ok::<_, Error>(played(&perform::perform(&score, speed)?)))
-        .await?
-        .map_err(text)
+    blocking(move || Ok(played(&perform::perform(&score, speed)?))).await?
 }
 
 /// Enregistre le projet. Rend `false` si l'utilisateur a renoncé.
@@ -610,18 +657,16 @@ pub async fn save_project(
     let known = {
         let state = app.state::<AppState>();
         let inner = state.lock();
-        inner
-            .session
-            .as_ref()
-            .ok_or("Aucun morceau ouvert.")?
-            .path
-            .clone()
+        inner.session.as_ref().ok_or_else(no_song)?.path.clone()
     };
     let path = match known.filter(|_| !choose) {
         Some(path) => path,
         None => {
-            let name = format!("{}.{PROJECT_EXTENSION}", safe_name(&title));
-            match choose_path(&app, name, "Projet Chantepart", PROJECT_EXTENSION).await? {
+            let name = format!(
+                "{}.{PROJECT_EXTENSION}",
+                safe_name(&title, app.state::<AppState>().lang())
+            );
+            match choose_path(&app, name, project(), PROJECT_EXTENSION).await? {
                 Some(path) => path,
                 None => return Ok(false),
             }
@@ -629,15 +674,12 @@ pub async fn save_project(
     };
     let state = app.state::<AppState>();
     let mut inner = state.lock();
-    let session = inner.session.as_mut().ok_or("Aucun morceau ouvert.")?;
+    let session = inner.session.as_mut().ok_or_else(no_song)?;
     session.project.analysis.title = title;
     session.project.analysis.artist = artist;
     session.project.patches = patches;
     session.project.settings = settings;
-    session
-        .project
-        .save(&path, session.audio.as_ref())
-        .map_err(text)?;
+    session.project.save(&path, session.audio.as_ref())?;
     session.path = Some(path);
     session.dirty = false;
     state.recovery.forget();
@@ -665,18 +707,13 @@ pub async fn export_score(
     pages: Vec<String>,
 ) -> Answer<Option<String>> {
     let (label, extension) = match format {
-        Format::PdfA4 | Format::PdfA5 | Format::PdfLyre => ("PDF", "pdf"),
-        Format::MusicXml => ("MusicXML", "musicxml"),
-        Format::Midi => ("MIDI", "mid"),
-        Format::Wav => ("Son", "wav"),
+        Format::PdfA4 | Format::PdfA5 | Format::PdfLyre => (Text::raw("PDF"), "pdf"),
+        Format::MusicXml => (Text::raw("MusicXML"), "musicxml"),
+        Format::Midi => (Text::raw("MIDI"), "mid"),
+        Format::Wav => (text!("Son", "Audio"), "wav"),
     };
-    let instrument = instrument::find(&score.instrument).map_err(text)?;
-    let name = safe_name(&format!(
-        "{} - {} - {}",
-        score.title,
-        instrument.name,
-        score.level.name()
-    ));
+    let lang = app.state::<AppState>().lang();
+    let name = score_name(&score, lang)?;
     let Some(path) = choose_path(&app, format!("{name}.{extension}"), label, extension).await?
     else {
         return Ok(None);
@@ -686,7 +723,7 @@ pub async fn export_score(
             Format::PdfA4 => pdf::export(&pages, Paper::A4, &score.title),
             Format::PdfA5 => pdf::export(&pages, Paper::A5, &score.title),
             Format::PdfLyre => pdf::export(&pages, Paper::Lyre, &score.title),
-            Format::MusicXml => musicxml::export(&score, &view).map(|e| e.xml.into_bytes()),
+            Format::MusicXml => musicxml::export(&score, &view, lang).map(|e| e.xml.into_bytes()),
             Format::Midi => midi::export(&score),
             Format::Wav => {
                 perform::perform(&score, 1.0).map(|samples| sound::wav(perform::RATE, 2, &samples))
@@ -701,7 +738,6 @@ pub async fn export_score(
         ))
     })
     .await?
-    .map_err(text)
 }
 
 #[derive(Deserialize)]
@@ -721,14 +757,10 @@ pub async fn export_parts(
         let Some(folder) = choose_folder(&app) else {
             return Ok(None);
         };
+        let lang = app.state::<AppState>().lang();
         for part in &parts {
             let score = &part.score;
-            let name = safe_name(&format!(
-                "{} - {} - {}",
-                score.title,
-                instrument::find(&score.instrument)?.name,
-                score.level.name()
-            ));
+            let name = score_name(score, lang)?;
             let data = pdf::export(&part.pages, paper, &score.title)?;
             write_atomic(&folder.join(name + ".pdf"), &data)?;
         }
@@ -741,13 +773,18 @@ pub async fn export_parts(
         ))
     })
     .await?
-    .map_err(text)
 }
 
 pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
     tauri::async_runtime::spawn_blocking(work)
         .await
-        .map_err(|_| "L'opération s'est arrêtée de façon inattendue.".to_owned())
+        .map_err(|_| {
+            text!(
+                "L'opération s'est arrêtée de façon inattendue.",
+                "The operation stopped unexpectedly."
+            )
+            .into()
+        })
 }
 
 /// Fenêtre de choix, ouverte là où l'utilisateur en était, sinon dans ses documents. Sans cela, une
@@ -766,11 +803,17 @@ fn dialog(app: &AppHandle) -> FileDialogBuilder<Wry> {
     }
 }
 
+/// Nom des fichiers enregistrés par l'application.
+pub fn project() -> Text {
+    text!("Projet Chantepart", "Chantepart project")
+}
+
 /// Dossier où écrire plusieurs partitions.
 pub fn choose_folder(app: &AppHandle) -> Option<PathBuf> {
+    let lang = app.state::<AppState>().lang();
     let folder = local(
         dialog(app)
-            .set_title("Dossier des partitions")
+            .set_title(text!("Dossier des partitions", "Folder for the scores").get(lang))
             .blocking_pick_folder(),
     )?;
     app.state::<AppState>().lock().folder = Some(folder.clone());
@@ -780,14 +823,15 @@ pub fn choose_folder(app: &AppHandle) -> Option<PathBuf> {
 pub async fn choose_path(
     app: &AppHandle,
     name: String,
-    label: &'static str,
+    label: Text,
     extension: &'static str,
 ) -> Answer<Option<PathBuf>> {
     let asker = app.clone();
     let choice = blocking(move || {
+        let lang = asker.state::<AppState>().lang();
         dialog(&asker)
             .set_file_name(name)
-            .add_filter(label, &[extension])
+            .add_filter(label.get(lang), &[extension])
             .blocking_save_file()
     })
     .await?;
@@ -805,8 +849,16 @@ pub fn local(choice: Option<FilePath>) -> Option<PathBuf> {
     choice.and_then(|p| p.into_path().ok())
 }
 
+/// « Titre - Instrument - Niveau », pour un fichier.
+fn score_name(score: &Arrangement, lang: Lang) -> Result<String, Error> {
+    let instrument = instrument::find(&score.instrument)?.name.get(lang);
+    let level = score.level.name();
+    let name = format!("{} - {instrument} - {}", score.title, level.get(lang));
+    Ok(safe_name(&name, lang))
+}
+
 /// Nom de fichier accepté par Windows comme par Linux.
-pub fn safe_name(title: &str) -> String {
+pub fn safe_name(title: &str, lang: Lang) -> String {
     let clean: String = title
         .chars()
         .map(|c| match c {
@@ -819,7 +871,7 @@ pub fn safe_name(title: &str) -> String {
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean = clean.trim_matches(|c| c == '.' || c == ' ' || c == '-');
     if clean.is_empty() {
-        "Partition".into()
+        text!("Partition", "Score").get(lang).into()
     } else {
         clean.into()
     }
@@ -831,10 +883,11 @@ mod tests {
 
     #[test]
     fn noms_de_fichiers_surs() {
-        assert_eq!(safe_name("AC/DC: Live?"), "AC DC Live");
-        assert_eq!(safe_name("../../etc/passwd"), "etc passwd");
-        assert_eq!(safe_name("  \u{0}..  "), "Partition");
-        assert_eq!(safe_name("Là-bas - Flûte"), "Là-bas - Flûte");
+        assert_eq!(safe_name("AC/DC: Live?", Lang::Fr), "AC DC Live");
+        assert_eq!(safe_name("../../etc/passwd", Lang::Fr), "etc passwd");
+        assert_eq!(safe_name("  \u{0}..  ", Lang::Fr), "Partition");
+        assert_eq!(safe_name("?", Lang::En), "Score");
+        assert_eq!(safe_name("Là-bas - Flûte", Lang::Fr), "Là-bas - Flûte");
     }
 
     #[test]

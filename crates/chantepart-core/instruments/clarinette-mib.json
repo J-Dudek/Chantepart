@@ -1,7 +1,7 @@
 {
   "id": "clarinette-mib",
-  "name": "Clarinette mi♭",
-  "family": "Clarinettes",
+  "name": { "fr": "Clarinette mi♭", "en": "E♭ clarinet" },
+  "family": { "fr": "Clarinettes", "en": "Clarinets" },
   "aliases": ["petite clarinette", "clarinette", "clarinet"],
   "transposition": -3,
   "clef": "G2",

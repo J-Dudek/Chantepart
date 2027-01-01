@@ -1,20 +1,27 @@
 /** Types échangés avec le moteur. Ils reflètent les structures Rust. */
 
+export type Lang = 'fr' | 'en';
+
+/** Texte du moteur, dans chaque langue. */
+export type Text = Readonly<Record<Lang, string>>;
+
+/** Échec d'une commande du moteur. */
+export interface Failure extends Text {
+  /** L'utilisateur a renoncé : il n'y a rien à lui annoncer. */
+  cancelled: boolean;
+}
+
 export type Level = 'beginner' | 'intermediate' | 'expert';
 
-export const LEVELS: readonly { id: Level; name: string }[] = [
-  { id: 'beginner', name: 'Débutant' },
-  { id: 'intermediate', name: 'Intermédiaire' },
-  { id: 'expert', name: 'Expert' },
-];
+export const LEVELS: readonly Level[] = ['beginner', 'intermediate', 'expert'];
 
 /** Durée d'une noire, en unités de la partition. */
 export const BEAT = 12;
 
 export interface Instrument {
   id: string;
-  name: string;
-  family: string;
+  name: Text;
+  family: Text;
   transposition: number;
   levels: Record<Level, { range: [number, number]; maxAccidentals: number }>;
 }
@@ -52,14 +59,14 @@ export interface Score {
   compound: boolean;
   tempo: number;
   key: { fifths: number; minor: boolean };
-  keyName: string;
+  keyName: Text;
   shift: number;
   chords: { start: number; root: number; minor: boolean }[];
   /** Durée de la boucle du morceau, s'il en répète une. */
   loopTicks: number | null;
   beats: number[];
   notes: Note[];
-  notices: string[];
+  notices: Text[];
 }
 
 export interface RhythmOptions {
@@ -101,14 +108,16 @@ export interface Settings {
 
 export interface ModelInfo {
   name: string;
-  role: string;
+  role: Text;
   url: string;
-  licence: string;
+  licence: Text;
   size: number;
   file: string;
 }
 
 export interface Bootstrap {
+  /** Langue choisie, sinon celle du système. */
+  lang: Lang;
   version: string;
   instruments: Instrument[];
   missing: ModelInfo[];
@@ -163,7 +172,7 @@ export type Opened = { kind: 'song'; view: Session } | { kind: 'score'; view: Sh
 export interface Issue {
   /** Numéro de la mesure ; absent si la remarque porte sur toute la partie. */
   measure: number | null;
-  text: string;
+  text: Text;
   /** Déjà réparée à la lecture. */
   fixed: boolean;
 }
@@ -200,7 +209,7 @@ export interface Sheet {
   parts: Part[];
   /** Nombre de pages de l'original. */
   pages: number;
-  notices: string[];
+  notices: Text[];
   saved: boolean;
   dirty: boolean;
   settings: unknown;

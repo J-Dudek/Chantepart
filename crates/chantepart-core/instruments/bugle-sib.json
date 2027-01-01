@@ -1,7 +1,7 @@
 {
   "id": "bugle-sib",
-  "name": "Bugle si♭",
-  "family": "Cuivres",
+  "name": { "fr": "Bugle si♭", "en": "B♭ flugelhorn" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["bugle", "flugelhorn", "fluegelhorn", "bgl"],
   "transposition": 2,
   "clef": "G2",

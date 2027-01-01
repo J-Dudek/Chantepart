@@ -1,7 +1,7 @@
 import { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Engraving, Instrument, Note, Score } from '../src/app/core/model';
+import type { Engraving, Failure, Instrument, Lang, ModelInfo, Note, Score } from '../src/app/core/model';
 import { PAGE, SHEET } from './score';
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'fixture.json'), 'utf8')) as {
@@ -44,17 +44,18 @@ export async function fakeEngine(
     ({ data, sheet, scan, files, atStart, noEngine, missing, hold, rap, loop, pending, interrupted }) => {
       const handlers = new Map<number, (event: unknown) => void>();
       const listeners = new Map<string, number[]>();
-      const models = [
+      const both = (fr: string, en: string) => ({ fr, en });
+      const models: ModelInfo[] = [
         {
           name: 'Modèle A',
-          role: 'Isole la voix',
+          role: both('Isole la voix', 'Separates the voice'),
           url: 'https://example.org/a',
-          licence: 'MIT',
+          licence: both('MIT', 'MIT'),
           size: 6e7,
           file: 'a',
         },
       ];
-      let cancelled: ((reason: string) => void) | undefined;
+      let cancelled: ((reason: Failure) => void) | undefined;
       const score = { ...data.score, loopTicks: loop ? 192 : null };
       // Une fausse correction retient simplement toutes les notes.
       const arrange = (o: Record<string, unknown>, patches: { notes: Note[] }[]) => ({
@@ -95,20 +96,33 @@ export async function fakeEngine(
         outputs: unknown[];
         event: string;
         handler: number;
+        locale: string;
+        lang: Lang;
       }
       const answers: Record<string, (args: Args) => unknown> = {
-        bootstrap: () => ({
+        // La langue choisie survit au rechargement, comme dans le dossier du vrai moteur.
+        bootstrap: ({ locale }) => ({
+          lang: sessionStorage.getItem('langue') ?? (locale.startsWith('fr') ? 'fr' : 'en'),
           version: '0.0.0',
           instruments: data.instruments,
           missing: missing ? models : [],
           picked: atStart ? files : null,
-          engine: noEngine ? [{ ...models[0]!, name: 'Audiveris', role: 'Lit la musique imprimée' }] : [],
+          engine: noEngine
+            ? [
+                {
+                  ...models[0]!,
+                  name: 'Audiveris',
+                  role: both('Lit la musique imprimée', 'Reads printed music'),
+                },
+              ]
+            : [],
           readsScores: true,
           lyrics: { ...models[0]!, name: 'Modèle P', size: 4.9e8 },
           hasLyrics: false,
           pending,
           interrupted,
         }),
+        set_language: ({ lang }) => sessionStorage.setItem('langue', lang),
         install_models: () => [],
         install_engine: () => [],
         pick_file: () => files,
@@ -143,7 +157,7 @@ export async function fakeEngine(
             setTimeout(() => resolve({ kind: 'song', view: { ...session, title: 'Repris' } }), 300),
           ),
         recover: () => ({ kind: 'song', view: { ...session, settings: { instrument: 'flute' } } }),
-        cancel: () => cancelled?.('Opération annulée.'),
+        cancel: () => cancelled?.({ ...both('Opération annulée.', 'Operation cancelled.'), cancelled: true }),
         arrange: ({ options: o, patches }) => arrange(o, patches),
         amend: ({ options: o, patches, notes }) => {
           const next = [...patches, { notes }];
@@ -205,15 +219,15 @@ export const calls = (page: Page, command: string): Promise<Call[]> =>
 /** Ouvre un morceau et attend la partition. */
 export async function openSong(page: Page, options: { rap?: boolean; loop?: boolean } = {}) {
   await fakeEngine(page, options);
-  await page.getByRole('button', { name: 'Choisir un morceau' }).click();
-  await page.getByRole('button', { name: /morceau complet/ }).click();
+  await page.getByRole('button', { name: /Choisir un morceau|Choose a song/ }).click();
+  await page.getByRole('button', { name: /morceau complet|full song/ }).click();
   await page.locator('g.note').first().waitFor();
 }
 
 /** Lit une partition et attend sa gravure. */
 export async function openScore(page: Page) {
   await fakeEngine(page, { files: { kind: 'pages', names: ['marche.pdf'] } });
-  await page.getByRole('button', { name: 'Choisir une partition' }).click();
-  await page.getByRole('button', { name: 'Lire la partition' }).click();
+  await page.getByRole('button', { name: /Choisir une partition|Choose a score/ }).click();
+  await page.getByRole('button', { name: /Lire la partition|Read the score/ }).click();
   await page.locator('g.note').first().waitFor();
 }

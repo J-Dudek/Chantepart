@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use chantepart_core::{Text, text};
 use serde::{Deserialize, Serialize};
 
 use crate::music::{self, Bar, QUARTER};
@@ -20,21 +21,21 @@ const CHORDS: f32 = 0.05;
 pub struct Issue {
     /// Rang de la mesure, à partir de 1.
     pub measure: Option<usize>,
-    pub text: String,
+    pub text: Text,
     /// Corrigé d'office : à vérifier seulement.
     pub fixed: bool,
 }
 
 impl Issue {
-    fn at(measure: usize, text: impl Into<String>) -> Self {
+    fn at(measure: usize, text: Text) -> Self {
         Self {
             measure: Some(measure),
-            text: text.into(),
+            text,
             fixed: false,
         }
     }
 
-    fn fixed(measure: usize, text: impl Into<String>) -> Self {
+    fn fixed(measure: usize, text: Text) -> Self {
         Self {
             fixed: true,
             ..Self::at(measure, text)
@@ -45,14 +46,17 @@ impl Issue {
     pub fn blank(measure: usize) -> Self {
         Self::at(
             measure,
-            "rien n’a été lu ici : des mesures à compter, ou des notes manquées ?",
+            text!(
+                "rien n’a été lu ici : des mesures à compter, ou des notes manquées ?",
+                "nothing was read here: measures of rest, or missed notes?"
+            ),
         )
     }
 
-    pub fn whole(text: impl Into<String>) -> Self {
+    pub fn whole(text: Text) -> Self {
         Self {
             measure: None,
-            text: text.into(),
+            text,
             fixed: false,
         }
     }
@@ -163,7 +167,12 @@ fn drop_open_octaves(part: &mut Element) -> Vec<Issue> {
         .map(|rank| {
             Issue::fixed(
                 signs[*rank].0,
-                "indication d’octave (8va, 8vb) incomplète, ignorée : c’est souvent un numéro de mesure mal lu.",
+                text!(
+                    "indication d’octave (8va, 8vb) incomplète, ignorée : c’est souvent un numéro \
+                     de mesure mal lu.",
+                    "incomplete octave mark (8va, 8vb), ignored: it is often a misread measure \
+                     number."
+                ),
             )
         })
         .collect()
@@ -237,11 +246,16 @@ fn mend_time(part: &mut Element) -> Vec<Issue> {
         issues.push(Issue::fixed(
             index + 1,
             match before {
-                Some((b, u)) => format!(
-                    "chiffrage lu {b}/{u} et corrigé en {beats}/{unit}, d’après la durée des mesures."
+                Some((b, u)) => text!(
+                    "chiffrage lu {b}/{u} et corrigé en {beats}/{unit}, d’après la durée des \
+                     mesures.",
+                    "time signature read as {b}/{u}, corrected to {beats}/{unit} from the length \
+                     of the measures."
                 ),
-                None => format!(
-                    "chiffrage non lu, écrit {beats}/{unit} d’après la durée des mesures."
+                None => text!(
+                    "chiffrage non lu, écrit {beats}/{unit} d’après la durée des mesures.",
+                    "no time signature was read, {beats}/{unit} was written from the length of the \
+                     measures."
                 ),
             },
         ));
@@ -331,7 +345,10 @@ fn mend_flags(part: &mut Element) -> Vec<Issue> {
                 found.push((i, k - 1, second_is_flag));
                 issues.push(Issue::fixed(
                     i + 1,
-                    "croche dont le crochet avait été lu comme une note, corrigée.",
+                    text!(
+                        "croche dont le crochet avait été lu comme une note, corrigée.",
+                        "eighth note whose flag had been read as a note, corrected."
+                    ),
                 ));
             }
         }
@@ -453,15 +470,19 @@ pub fn inspect(part: &Element) -> Vec<Issue> {
     let bars = music::bars(part);
     let mut issues = Vec::new();
     if bars.iter().all(|b| b.expected.is_none()) {
-        issues.push(Issue::whole(
+        issues.push(Issue::whole(text!(
             "Aucun chiffrage de mesure n’a été lu : les durées ne peuvent pas être vérifiées.",
-        ));
+            "No time signature was read: durations cannot be checked."
+        )));
     }
     let has_clef = part
         .all("measure")
         .any(|m| m.all("attributes").any(|a| a.has("clef")));
     if !has_clef {
-        issues.push(Issue::whole("Aucune clé n’a été lue."));
+        issues.push(Issue::whole(text!(
+            "Aucune clé n’a été lue.",
+            "No clef was read."
+        )));
     }
     for (i, bar) in bars.iter().enumerate() {
         if let Some(text) = wrong_length(&bars, i) {
@@ -474,14 +495,17 @@ pub fn inspect(part: &Element) -> Vec<Issue> {
             .filter_map(|n| n.pitch)
             .any(|p| !(21..=108).contains(&p));
         if odd {
-            issues.push(Issue::at(i + 1, "note hors de toute tessiture."));
+            issues.push(Issue::at(
+                i + 1,
+                text!("note hors de toute tessiture.", "note outside any range."),
+            ));
         }
     }
     issues
 }
 
 /// Explique pourquoi une mesure n'a pas la bonne durée.
-fn wrong_length(bars: &[Bar], i: usize) -> Option<String> {
+fn wrong_length(bars: &[Bar], i: usize) -> Option<Text> {
     let bar = &bars[i];
     let expected = bar.expected?;
     if bar.filled == expected || bar.partial {
@@ -499,21 +523,31 @@ fn wrong_length(bars: &[Bar], i: usize) -> Option<String> {
         }
     }
     let (beats, unit) = bar.time?;
-    Some(format!(
-        "{} au lieu de {} pour une mesure à {beats}/{unit}.",
-        quarters(bar.filled),
-        quarters(expected)
-    ))
+    let (found, wanted) = (quarters(bar.filled), quarters(expected));
+    Some(Text {
+        fr: format!(
+            "{} au lieu de {} pour une mesure à {beats}/{unit}.",
+            found.fr, wanted.fr
+        ),
+        en: format!(
+            "{} instead of {} in a {beats}/{unit} measure.",
+            found.en, wanted.en
+        ),
+    })
 }
 
-fn quarters(ticks: i64) -> String {
+fn quarters(ticks: i64) -> Text {
     let value = ticks as f64 / QUARTER as f64;
     let text = format!("{value:.2}");
-    let text = text
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .replace('.', ",");
-    format!("{text} noire{}", if value >= 2.0 { "s" } else { "" })
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    Text {
+        fr: format!(
+            "{} noire{}",
+            text.replace('.', ","),
+            if value >= 2.0 { "s" } else { "" }
+        ),
+        en: format!("{text} quarter note{}", if text == "1" { "" } else { "s" }),
+    }
 }
 
 #[cfg(test)]
@@ -539,7 +573,20 @@ mod tests {
         let seen: Vec<_> = issues.iter().map(|i| i.measure.unwrap()).collect();
         // La dernière mesure peut être incomplète.
         assert_eq!(seen, [2, 3]);
-        assert!(issues[0].text.starts_with("2,5 noires au lieu de 4 noires"));
+        assert!(
+            issues[0]
+                .text
+                .fr
+                .starts_with("2,5 noires au lieu de 4 noires")
+        );
+        assert_eq!(
+            issues[0].text.en,
+            "2.5 quarter notes instead of 4 quarter notes in a 4/4 measure."
+        );
+        // Un projet enregistré avant la traduction s'ouvre toujours.
+        let old = r#"{"measure":2,"text":"à vérifier","fixed":false}"#;
+        let old: Issue = serde_json::from_str(old).unwrap();
+        assert_eq!(old.text, Text::raw("à vérifier"));
     }
 
     #[test]
@@ -551,7 +598,7 @@ mod tests {
         let mut read = score(&[&first, &bar, &bar, &bar, &note("C5", 8)]);
         let fixed = repair(&mut read);
         assert_eq!(fixed.len(), 1);
-        assert!(fixed[0].fixed && fixed[0].text.contains("corrigé en 6/8"));
+        assert!(fixed[0].fixed && fixed[0].text.fr.contains("corrigé en 6/8"));
         // La mesure trop longue reste signalée.
         let left = inspect(part(&read));
         assert_eq!(
@@ -562,7 +609,7 @@ mod tests {
         let start = START.replace("<time><beats>4</beats><beat-type>4</beat-type></time>", "");
         let first = format!("{start}{bar}");
         let mut read = score(&[&first, &bar, &bar, &bar]);
-        assert!(repair(&mut read)[0].text.contains("écrit 3/4"));
+        assert!(repair(&mut read)[0].text.fr.contains("écrit 3/4"));
         assert!(inspect(part(&read)).is_empty());
         // Trop peu d'accord entre les mesures : on ne touche à rien.
         let first = format!("{START}{bar}");

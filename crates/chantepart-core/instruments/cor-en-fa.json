@@ -1,7 +1,7 @@
 {
   "id": "cor-en-fa",
-  "name": "Cor en fa",
-  "family": "Cuivres",
+  "name": { "fr": "Cor en fa", "en": "French horn in F" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
   "aliases": ["cor", "horn", "french horn", "corno", "hn"],
   "transposition": 7,
   "clef": "G2",

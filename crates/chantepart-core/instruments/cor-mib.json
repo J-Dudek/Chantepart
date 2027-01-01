@@ -1,8 +1,8 @@
 {
   "id": "cor-mib",
-  "name": "Cor alto mi♭",
-  "family": "Cuivres",
-  "aliases": ["cor", "horn", "alto mib", "cor alto", "tenor horn"],
+  "name": { "fr": "Cor alto mi♭", "en": "E♭ alto horn" },
+  "family": { "fr": "Cuivres", "en": "Brass" },
+  "aliases": ["cor", "horn", "alto mib", "cor alto", "alto horn", "tenor horn"],
   "transposition": 9,
   "clef": "G2",
   "levels": {
