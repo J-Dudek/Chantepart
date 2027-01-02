@@ -107,8 +107,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - name: Parcours dans le navigateur déjà présent sur la machine
-        run: CHROME_PATH="$(command -v google-chrome)" npm run e2e -- --workers=4
+      # Les bibliothèques système du navigateur sont déjà sur la machine.
+      - run: npx playwright install --only-shell chromium
+      - run: npm run e2e
 
   dependances:
     name: Dépendances
