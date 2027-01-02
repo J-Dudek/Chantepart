@@ -1,8 +1,8 @@
 # Trois temps, décidés par .github/plan.sh :
 # - une branche : tests rapides de ce qui a changé ;
 # - une demande de fusion : tout, jusqu'à l'essai des paquets ;
-# - la fusion dans main : paquets, essais et publication d'une version, sans refaire les tests si ce
-#   contenu exact vient de les passer.
+# - la fusion dans main : paquets, essais et publication d'une version, sans refaire les tests ni
+#   l'essai de mise à jour si ce contenu exact vient de les passer.
 name: CI
 
 on:
@@ -48,6 +48,7 @@ jobs:
       windows: ${{ steps.plan.outputs.windows }}
       paquets: ${{ steps.plan.outputs.paquets }}
       version: ${{ steps.plan.outputs.version }}
+      essai_maj: ${{ steps.plan.outputs.essai_maj }}
       arbre: ${{ steps.plan.outputs.arbre }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -277,6 +278,7 @@ jobs:
         env:
           CHANTEPART_CLE_PUBLIQUE: ${{ vars.CHANTEPART_CLE_PUBLIQUE }}
       - name: Une version plus ancienne, pour essayer la mise à jour
+        if: needs.plan.outputs.essai_maj == 'true'
         run: ./scripts/essai-maj.sh linux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -286,6 +288,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.essai_maj == 'true'
         with:
           name: essai-maj
           path: essai-maj/
@@ -329,8 +332,14 @@ jobs:
           essai/Chantepart/Chantepart.exe & app=$!
           sleep 15 && kill -0 $app && kill $app
       - name: Une version plus ancienne, pour essayer la mise à jour
+        if: needs.plan.outputs.essai_maj == 'true'
         run: ./scripts/essai-maj.sh windows
+      - name: Installation et désinstallation
+        if: needs.plan.outputs.essai_maj != 'true'
+        working-directory: apps/desktop
+        run: node e2e/installation.mjs ../../paquets/*-setup.exe
       - name: Installation, mise à jour et désinstallation
+        if: needs.plan.outputs.essai_maj == 'true'
         working-directory: apps/desktop
         run: node e2e/installation.mjs ../../essai-maj/ancienne-setup.exe ../../essai-maj/suivante ../../capture-mise-a-jour.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -348,7 +357,7 @@ jobs:
 
   essai-linux:
     name: Essai (${{ matrix.image }})
-    needs: paquets-linux
+    needs: [plan, paquets-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -378,12 +387,17 @@ jobs:
           name: chantepart-linux
           path: recu/paquets
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.essai_maj == 'true'
         with:
           name: essai-maj
           path: recu/essai-maj
       - name: Version portable, jusqu'à la lecture d'une partition
         run: ./scripts/essai-linux.sh recu/paquets/*-portable.tar.gz crates/chantepart-sheets/tests/partition.png
+      - name: Installation et désinstallation
+        if: needs.plan.outputs.essai_maj != 'true'
+        run: ./scripts/essai-linux.sh recu/paquets/*.${{ matrix.paquet }}
       - name: Installation, mise à jour et désinstallation
+        if: needs.plan.outputs.essai_maj == 'true'
         run: ./scripts/essai-linux.sh recu/essai-maj/ancienne.${{ matrix.paquet }} recu/essai-maj/suivante
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

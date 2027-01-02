@@ -73,7 +73,8 @@ sets their shape, and `en.ts` only compiles if it has them all. Those of the eng
 - **A branch**: quick tests of what changed, engine or interface. Nothing for documentation alone.
 - **A pull request**: everything, from the real models to installing the packages on Windows and Linux. A draft only gets
   the quick tests.
-- **Merging into `main`**: packages, trials, release. Tests only run again if `main` has moved since the pull request.
+- **Merging into `main`**: packages, trials, release. Tests and the update trial only run again if `main` has
+  moved since the pull request.
 
 ## Publishing a version
 

@@ -74,8 +74,8 @@ moteur passent par `text!("en français", "in English")` ; l'interface affiche l
 - **Une branche** : tests rapides de ce qui a changé, moteur ou interface. Rien pour la documentation seule.
 - **Une demande de fusion** : tout, des vrais modèles à l'installation des paquets sous Windows et Linux. En brouillon,
   elle s'en tient aux tests rapides.
-- **La fusion dans `main`** : paquets, essais, publication. Les tests ne sont refaits que si `main` a avancé depuis la
-  demande de fusion.
+- **La fusion dans `main`** : paquets, essais, publication. Les tests et l'essai de mise à jour ne sont refaits que
+  si `main` a avancé depuis la demande de fusion.
 
 ## Publier une version
 

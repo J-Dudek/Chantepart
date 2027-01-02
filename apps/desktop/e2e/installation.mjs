@@ -1,6 +1,8 @@
-// Installe Chantepart sous Windows, le fait se mettre à jour lui-même, puis le désinstalle.
+// Installe Chantepart sous Windows, l'ouvre, le fait se mettre à jour lui-même, puis le désinstalle.
+// node e2e/installation.mjs setup.exe
+//   sans mise à jour ;
 // node e2e/installation.mjs ancienne-setup.exe dossier-de-la-suivante capture.png
-// L'ancienne version est compilée avec la fonction « pilotage » (voir scripts/essai-maj.sh).
+//   l'ancienne version est compilée avec la fonction « pilotage » (voir scripts/essai-maj.sh).
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -8,7 +10,6 @@ import { createServer } from 'node:http';
 import { basename, join, resolve } from 'node:path';
 
 const [setup, folder, screenshot] = process.argv.slice(2).map((p) => resolve(p));
-const wanted = JSON.parse(readFileSync(join(folder, 'versions.json'), 'utf8')).version;
 const home = join(process.env['LOCALAPPDATA'], 'Chantepart');
 const program = join(home, 'chantepart.exe');
 
@@ -83,14 +84,18 @@ try {
   }
 
   spawn(program, { detached: true, stdio: 'ignore' }).unref();
-  await update();
-  await until('Mise à jour', 180, () => installed() === wanted);
-  await until('Relance', 60, running);
+  if (folder) {
+    const wanted = JSON.parse(readFileSync(join(folder, 'versions.json'), 'utf8')).version;
+    await update();
+    await until('Mise à jour', 180, () => installed() === wanted);
+    console.log(`Mise à jour installée : ${installed()}.`);
+  }
+  await until('Ouverture', 60, running);
   await wait(10);
   if (!running()) {
-    throw new Error("La nouvelle version s'est fermée.");
+    throw new Error("L'application s'est fermée.");
   }
-  console.log(`Mise à jour installée et relancée : ${installed()}.`);
+  console.log('Application ouverte.');
 
   execFileSync('taskkill', ['/F', '/T', '/IM', 'chantepart.exe'], { stdio: 'ignore' });
   await wait(2);

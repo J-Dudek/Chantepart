@@ -2,7 +2,7 @@
 # Décide de ce que la CI doit faire, et l'écrit dans GITHUB_OUTPUT. Voir CONTRIBUTING.md.
 set -euo pipefail
 
-moteur=false interface=false chaine=false windows=false paquets=false version=''
+moteur=false interface=false chaine=false windows=false paquets=false essai_maj=false version=''
 tree="$(git rev-parse 'HEAD^{tree}')"
 
 # Choisit les vérifications utiles aux fichiers modifiés.
@@ -26,7 +26,7 @@ case "$EVENEMENT" in
     selon "$(git diff --name-only HEAD^1 HEAD)"
     if [ "$BROUILLON" != true ]; then
       complet
-      paquets=$windows
+      paquets=$windows essai_maj=$windows
     fi
     ;;
   push | workflow_dispatch)
@@ -54,6 +54,7 @@ case "$EVENEMENT" in
         if [ "$verified" = 0 ]; then
           moteur=true interface=true
           complet
+          essai_maj=true
         else
           echo "Contenu déjà vérifié dans sa demande de fusion."
         fi
@@ -69,6 +70,7 @@ esac
   echo "chaine=$chaine"
   echo "windows=$windows"
   echo "paquets=$paquets"
+  echo "essai_maj=$essai_maj"
   echo "version=$version"
   echo "arbre=$tree"
 } | tee -a "$GITHUB_OUTPUT"
