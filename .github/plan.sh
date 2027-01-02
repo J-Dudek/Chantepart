@@ -64,6 +64,7 @@ case "$EVENEMENT" in
     ;;
 esac
 
+moteur=false interface=false chaine=false windows=false paquets=true essai_maj=false version=0.1.1
 {
   echo "moteur=$moteur"
   echo "interface=$interface"
