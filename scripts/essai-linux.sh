@@ -12,7 +12,9 @@ set -euo pipefail
 package="$(realpath "$1")"
 extra="${2:+$(realpath "$2")}"
 if [ -z "${DISPLAY:-}" ]; then
-  exec xvfb-run -a -s '-screen 0 1280x900x24' "$0" "$package" ${extra:+"$extra"}
+  # Sans « -noreset », l'écran se réinitialise quand l'application se ferme pour redémarrer, et la
+  # nouvelle ne peut pas toujours s'y ouvrir.
+  exec xvfb-run -a -s '-screen 0 1280x900x24 -noreset' "$0" "$package" ${extra:+"$extra"}
 fi
 dir="$(mktemp -d)"
 jobs=()

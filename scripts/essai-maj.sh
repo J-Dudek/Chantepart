@@ -22,7 +22,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 export CHANTEPART_CLE_PUBLIQUE TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 
 config="$key/config.json"
-printf '{"version":"0.0.1","plugins":{"updater":{"pubkey":"%s","endpoints":["%s/versions.json"],"dangerousInsecureTransportProtocol":true}}}' \
+# L'interface vient d'être construite par paquets.sh.
+printf '{"version":"0.0.1","build":{"beforeBuildCommand":""},"plugins":{"updater":{"pubkey":"%s","endpoints":["%s/versions.json"],"dangerousInsecureTransportProtocol":true}}}' \
   "$CHANTEPART_CLE_PUBLIQUE" "$address" >"$config"
 if [ "$system" = windows ]; then
   # Pilotable : l'essai y clique comme un utilisateur.
